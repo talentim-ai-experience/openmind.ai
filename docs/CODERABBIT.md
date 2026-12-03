@@ -37,6 +37,12 @@ External contributors open PRs against upstream `main`; the upstream app reviews
 
 Repository-wide review instructions focus on issue scope, correctness, security, reuse, performance, errors, types, tests, compatibility, and constructive explanations. Short path instructions identify actual service/library responsibilities. Detailed engineering standards remain in their existing documents, loaded through `knowledge_base.code_guidelines.filePatterns`; update those sources rather than copying their full rules into YAML.
 
+## Linking GitHub Project tasks
+
+A Project task backed by a GitHub Issue can be referenced directly in the PR description. Use `Closes #123` when the PR fully resolves the issue, or `Refs #123` for partial work that should leave it open. Closing keywords close the issue when the PR merges into the repository's default branch.
+
+If the task is a draft item without an issue number, open its menu, choose **Convert to issue**, and select the OpenMind repository before linking it. Adding a PR to the Project is useful for tracking, but does not itself link the PR to the issue containing its requirements. See GitHub's guides to [converting draft issues](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-items-in-your-project/converting-draft-issues-to-issues) and [linking PRs to issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue).
+
 ## Rollout verification
 
 Use synthetic data and a disposable test branch/PR. Do not merge deliberately broken examples. Run the following after the app and target-branch configuration are active; where automatic review is policy-limited, post `@coderabbitai review` after opening and after each push.
