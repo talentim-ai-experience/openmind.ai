@@ -26,6 +26,8 @@ describe('AgentAttributionChip', () => {
     );
 
     expect(screen.getByText(name)).toBeTruthy();
-    expect(container.querySelector('.agent-attribution-chip.extra')).toBeTruthy();
+    expect(
+      container.querySelector('.agent-attribution-chip.extra'),
+    ).toBeTruthy();
   });
 });
