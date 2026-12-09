@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import { cn } from '../../lib/utils';
+import { cn } from '../../../lib/utils';
 import { RECIPIENT_MODE_TOGGLE_COPY } from './recipient-mode-toggle.copy';
 import type {
   RecipientMode,
