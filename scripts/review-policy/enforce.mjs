@@ -42,6 +42,7 @@ export async function enforceReviewPolicy({ api, repository, target }) {
     return;
 
   try {
+    await api.publish(sha, VERIFYING);
     const open = await api.list(`/pulls?state=open&base=${TARGET_BRANCH}`);
     const shared = open.filter(
       (pull) => isTarget(pull, repository) && pull.head?.sha === sha,
@@ -54,7 +55,6 @@ export async function enforceReviewPolicy({ api, repository, target }) {
       else shared.push(requested);
     }
     if (shared.length === 0) return;
-    await api.publish(sha, VERIFYING);
     const checkRuns = await api.list(
       `/commits/${sha}/check-runs?check_name=CodeRabbit&filter=all`,
       'check_runs',
