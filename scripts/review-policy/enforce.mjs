@@ -34,7 +34,7 @@ export async function enforceReviewPolicy({ api, repository, target }) {
   const sha = requested ? requested.head?.sha : target.sha;
   if (!SHA_PATTERN.test(sha))
     throw new Error('Invalid review commit reference.');
-  if (requested && requested.base?.ref !== TARGET_BRANCH) return;
+  if (requested && !isTarget(requested, repository)) return;
 
   await api.publish(sha, VERIFYING);
   try {

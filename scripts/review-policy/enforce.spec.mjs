@@ -109,8 +109,17 @@ describe('review policy publication', () => {
     api.get.mockResolvedValue(pull({ state: 'closed' }));
     api.list.mockResolvedValue([]);
     await enforce(api);
-    expect(
-      api.publish.mock.calls.some(([, result]) => result.state === 'success'),
-    ).toBe(false);
+    expect(api.publish).not.toHaveBeenCalled();
+    expect(api.list).not.toHaveBeenCalled();
+  });
+
+  it('does not change statuses for a PR targeting another repository', async () => {
+    const api = apiFixture();
+    api.get.mockResolvedValue(
+      pull({ base: { ref: 'main', repo: { full_name: 'other/repo' } } }),
+    );
+    await enforce(api);
+    expect(api.publish).not.toHaveBeenCalled();
+    expect(api.list).not.toHaveBeenCalled();
   });
 });

@@ -32,9 +32,18 @@ export async function resolveReviewTarget({
       const run = await api.get(`/actions/runs/${runId}`);
       if (
         run.repository?.full_name !== repository ||
-        run.name !== RELAY_WORKFLOW_NAME ||
         run.path !== RELAY_WORKFLOW_PATH ||
-        run.event !== 'pull_request_review'
+        run.event !== 'pull_request_review' ||
+        !Number.isSafeInteger(run.workflow_id) ||
+        run.workflow_id <= 0
+      )
+        throw new Error('Review relay could not be verified.');
+      // Run names can be dynamic PR titles; verify the canonical workflow.
+      const workflow = await api.get(`/actions/workflows/${run.workflow_id}`);
+      if (
+        workflow?.id !== run.workflow_id ||
+        workflow.name !== RELAY_WORKFLOW_NAME ||
+        workflow.path !== RELAY_WORKFLOW_PATH
       )
         throw new Error('Review relay could not be verified.');
       const match = /^PR ([1-9]\d*)$/.exec(run.display_title ?? '');
