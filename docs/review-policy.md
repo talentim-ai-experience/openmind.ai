@@ -30,19 +30,20 @@ repository and numeric pull request hint. Run names do not establish identity.
 The hint selects a pull request; approval still depends on live review and check
 metadata. Invalid or unreadable relay metadata fails closed.
 
-Pull requests targeting another repository or branch do not publish statuses.
-After successfully reading open pull requests, only publish statuses when an
-eligible open pull request uses the commit. A close event refreshes remaining
-open pull requests sharing that commit; it leaves the status untouched when none
-remain. Metadata lookup errors publish an unavailable result for the validated
-commit so an earlier approval cannot remain current after a failed refresh.
+Status refreshes invalidate any earlier approval before enumerating eligible
+open pull requests or reading review evidence. A close event still refreshes
+remaining open pull requests sharing that commit. When no eligible pull request
+remains, the status stays pending rather than preserving an approval that a new
+pull request could reuse. Metadata lookup errors publish an unavailable result
+for the validated commit. The relay identity correction does not change these
+status publication rules.
 
 ## Verification and ownership
 
 Repository maintainers own the workflow execution policy and branch protections.
 Tests in `scripts/review-policy` cover genuine custom run titles, spoofed and
-unavailable relay metadata, current-commit review decisions, shared commits,
-closed targets and status publication. Retain the pull request's CI and review results as change
+unavailable relay metadata, current-commit review decisions and status
+publication. Retain the pull request's CI and review results as change
 evidence. After policy changes, verify the policy by API readback and a new
 `pull_request_target` run that starts its job. Historical startup failures cannot
 necessarily be rerun and remain in the Actions history.
