@@ -26,9 +26,10 @@ function enforce(api, target = { kind: 'pull', number: 1 }) {
 }
 
 describe('review policy publication', () => {
-  it('publishes pending before inspecting reviews, then a verified success on HEAD', async () => {
+  it('publishes pending before discovering open PRs, then a verified success on HEAD', async () => {
     const api = apiFixture();
-    api.list.mockImplementationOnce(async () => {
+    api.list.mockImplementationOnce(async (path) => {
+      expect(path).toBe('/pulls?state=open&base=main');
       expect(api.publish).toHaveBeenCalledWith(
         SHA,
         expect.objectContaining({ state: 'pending' }),
@@ -52,6 +53,22 @@ describe('review policy publication', () => {
       SHA,
       expect.objectContaining({ state: 'error' }),
     );
+    expect(JSON.stringify(api.publish.mock.calls)).not.toContain(
+      'private response',
+    );
+  });
+
+  it('attempts an unavailable status when the initial pending write fails', async () => {
+    const api = apiFixture();
+    api.publish.mockRejectedValueOnce(new Error('private response body'));
+    await expect(enforce(api)).rejects.toThrow(
+      'Review policy verification failed.',
+    );
+    expect(api.publish.mock.calls).toEqual([
+      [SHA, expect.objectContaining({ state: 'pending' })],
+      [SHA, expect.objectContaining({ state: 'error' })],
+    ]);
+    expect(api.list).not.toHaveBeenCalled();
     expect(JSON.stringify(api.publish.mock.calls)).not.toContain(
       'private response',
     );
@@ -101,7 +118,7 @@ describe('review policy publication', () => {
     );
   });
 
-  it('does not publish approvals for another base branch or a closed PR', async () => {
+  it('skips another base branch and invalidates approval when the last PR closes', async () => {
     const api = apiFixture();
     api.get.mockResolvedValue(pull({ base: { ref: 'feature' } }));
     await enforce(api);
@@ -109,8 +126,40 @@ describe('review policy publication', () => {
     api.get.mockResolvedValue(pull({ state: 'closed' }));
     api.list.mockResolvedValue([]);
     await enforce(api);
-    expect(
-      api.publish.mock.calls.some(([, result]) => result.state === 'success'),
-    ).toBe(false);
+    expect(api.publish.mock.calls).toEqual([
+      [SHA, expect.objectContaining({ state: 'pending' })],
+    ]);
+    expect(api.list).toHaveBeenCalledWith('/pulls?state=open&base=main');
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes a remaining approved PR when another PR on the same SHA closes', async () => {
+    const api = apiFixture();
+    api.get.mockImplementation(async (path) => {
+      if (path === '/pulls/1') return pull({ state: 'closed' });
+      return pull({ number: 2 });
+    });
+    api.list.mockImplementation(async (path) => {
+      if (path.startsWith('/pulls?')) return [pull({ number: 2 })];
+      if (path.startsWith('/commits/')) return [check()];
+      return [botReview()];
+    });
+    await enforce(api);
+    expect(api.publish).toHaveBeenLastCalledWith(
+      SHA,
+      expect.objectContaining({ state: 'success' }),
+    );
+    expect(api.list).toHaveBeenCalledWith('/pulls/2/reviews');
+    expect(api.list).not.toHaveBeenCalledWith('/pulls/1/reviews');
+  });
+
+  it('does not change statuses for a PR targeting another repository', async () => {
+    const api = apiFixture();
+    api.get.mockResolvedValue(
+      pull({ base: { ref: 'main', repo: { full_name: 'other/repo' } } }),
+    );
+    await enforce(api);
+    expect(api.publish).not.toHaveBeenCalled();
+    expect(api.list).not.toHaveBeenCalled();
   });
 });

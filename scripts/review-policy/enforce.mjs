@@ -34,10 +34,15 @@ export async function enforceReviewPolicy({ api, repository, target }) {
   const sha = requested ? requested.head?.sha : target.sha;
   if (!SHA_PATTERN.test(sha))
     throw new Error('Invalid review commit reference.');
-  if (requested && requested.base?.ref !== TARGET_BRANCH) return;
+  if (
+    requested &&
+    (requested.base?.ref !== TARGET_BRANCH ||
+      requested.base.repo?.full_name !== repository)
+  )
+    return;
 
-  await api.publish(sha, VERIFYING);
   try {
+    await api.publish(sha, VERIFYING);
     const open = await api.list(`/pulls?state=open&base=${TARGET_BRANCH}`);
     const shared = open.filter(
       (pull) => isTarget(pull, repository) && pull.head?.sha === sha,

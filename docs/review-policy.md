@@ -34,9 +34,9 @@ Status refreshes invalidate any earlier approval before enumerating eligible
 open pull requests or reading review evidence. A close event still refreshes
 remaining open pull requests sharing that commit. When no eligible pull request
 remains, the status stays pending rather than preserving an approval that a new
-pull request could reuse. Metadata lookup errors publish an unavailable result
-for the validated commit. The relay identity correction does not change these
-status publication rules.
+pull request could reuse. Both initial pending-write failures and metadata lookup
+errors attempt to publish an unavailable result for the validated commit.
+Targets outside this repository or the protected branch do not publish statuses.
 
 ## Verification and ownership
 
