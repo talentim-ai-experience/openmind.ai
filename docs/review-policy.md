@@ -24,22 +24,25 @@ the pinned actions and explicit token permission scope intact.
 ## Relay identity and status publication
 
 GitHub can return the custom run title, such as `PR 12`, as a run's `name`.
-Validate review relay identity against the canonical workflow metadata fetched by
-the run's numeric `workflow_id`, including its workflow name and path. Also verify
-the run repository, workflow path, event type and numeric pull request hint.
+Validate review relay identity against GitHub's repository-scoped run metadata,
+including the exact workflow path and review event type. Also verify the run
+repository and numeric pull request hint. Run names do not establish identity.
 The hint selects a pull request; approval still depends on live review and check
 metadata. Invalid or unreadable relay metadata fails closed.
 
-Closed pull requests and pull requests targeting another repository or branch
-do not publish statuses. In particular, a close event must not replace an
-existing status with an unresolved pending state.
+Pull requests targeting another repository or branch do not publish statuses.
+After successfully reading open pull requests, only publish statuses when an
+eligible open pull request uses the commit. A close event refreshes remaining
+open pull requests sharing that commit; it leaves the status untouched when none
+remain. Metadata lookup errors publish an unavailable result for the validated
+commit so an earlier approval cannot remain current after a failed refresh.
 
 ## Verification and ownership
 
 Repository maintainers own the workflow execution policy and branch protections.
 Tests in `scripts/review-policy` cover genuine custom run titles, spoofed and
-unavailable relay metadata, current-commit review decisions, closed targets and
-status publication. Retain the pull request's CI and review results as change
+unavailable relay metadata, current-commit review decisions, shared commits,
+closed targets and status publication. Retain the pull request's CI and review results as change
 evidence. After policy changes, verify the policy by API readback and a new
 `pull_request_target` run that starts its job. Historical startup failures cannot
 necessarily be rerun and remain in the Actions history.

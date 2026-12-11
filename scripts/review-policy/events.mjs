@@ -1,6 +1,5 @@
 import {
   CODERABBIT_APP_ID,
-  RELAY_WORKFLOW_NAME,
   RELAY_WORKFLOW_PATH,
   SHA_PATTERN,
 } from './constants.mjs';
@@ -33,19 +32,11 @@ export async function resolveReviewTarget({
       if (
         run.repository?.full_name !== repository ||
         run.path !== RELAY_WORKFLOW_PATH ||
-        run.event !== 'pull_request_review' ||
-        !Number.isSafeInteger(run.workflow_id) ||
-        run.workflow_id <= 0
+        run.event !== 'pull_request_review'
       )
         throw new Error('Review relay could not be verified.');
-      // Run names can be dynamic PR titles; verify the canonical workflow.
-      const workflow = await api.get(`/actions/workflows/${run.workflow_id}`);
-      if (
-        workflow?.id !== run.workflow_id ||
-        workflow.name !== RELAY_WORKFLOW_NAME ||
-        workflow.path !== RELAY_WORKFLOW_PATH
-      )
-        throw new Error('Review relay could not be verified.');
+      // GitHub's repository-scoped run path identifies the trusted workflow.
+      // Its display name can be a dynamic PR title and is not an identity.
       const match = /^PR ([1-9]\d*)$/.exec(run.display_title ?? '');
       if (!match) throw new Error('Review relay target is invalid.');
       // Only this numeric hint is used; all decisions come from live GitHub data.

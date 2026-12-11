@@ -6,20 +6,13 @@ import { REPOSITORY, SHA } from './testing/fixtures.mjs';
 const RELAY_RUN = {
   repository: { full_name: REPOSITORY },
   name: 'PR 12',
-  workflow_id: 27,
   path: '.github/workflows/review-events.yml',
   event: 'pull_request_review',
   display_title: 'PR 12',
 };
-const RELAY_WORKFLOW = {
-  id: 27,
-  name: 'review-policy-events',
-  path: '.github/workflows/review-events.yml',
-};
-
-function relayApi(run = RELAY_RUN, workflow = RELAY_WORKFLOW) {
+function relayApi(run = RELAY_RUN) {
   return {
-    get: vi.fn().mockResolvedValueOnce(run).mockResolvedValueOnce(workflow),
+    get: vi.fn().mockResolvedValueOnce(run),
   };
 }
 
@@ -49,23 +42,13 @@ describe('trusted review events', () => {
     expect(
       await resolve('workflow_run', { workflow_run: { id: 99 } }, api),
     ).toEqual({ kind: 'pull', number: 12 });
-    expect(api.get.mock.calls).toEqual([
-      ['/actions/runs/99'],
-      ['/actions/workflows/27'],
-    ]);
+    expect(api.get.mock.calls).toEqual([['/actions/runs/99']]);
   });
 
   it.each([
     { repository: { full_name: 'other/repo' } },
     { path: 'untrusted.yml' },
     { event: 'push' },
-    { workflow_id: undefined },
-    { workflow_id: '27/../../x' },
-    { workflow_id: '27' },
-    { workflow_id: 0 },
-    { workflow_id: -1 },
-    { workflow_id: 2.7 },
-    { workflow_id: Number.MAX_SAFE_INTEGER + 1 },
   ])('rejects untrusted relay run metadata %j', async (metadata) => {
     const api = relayApi({ ...RELAY_RUN, ...metadata });
     await expect(
@@ -74,40 +57,45 @@ describe('trusted review events', () => {
     expect(api.get).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    { id: 28 },
-    { name: 'untrusted-workflow' },
-    { path: '.github/workflows/untrusted.yml' },
-  ])(
-    'rejects spoofed run names with untrusted canonical metadata %j',
-    async (metadata) => {
-      const api = relayApi(
-        { ...RELAY_RUN, name: 'review-policy-events' },
-        { ...RELAY_WORKFLOW, ...metadata },
-      );
-      await expect(
-        resolve('workflow_run', { workflow_run: { id: 99 } }, api),
-      ).rejects.toThrow('Review relay could not be verified.');
-    },
-  );
+  it('rejects spoofed payload metadata when the fetched run is untrusted', async () => {
+    const api = relayApi({
+      ...RELAY_RUN,
+      name: 'review-policy-events',
+      path: '.github/workflows/untrusted.yml',
+    });
+    await expect(
+      resolve('workflow_run', { workflow_run: { ...RELAY_RUN, id: 99 } }, api),
+    ).rejects.toThrow('Review relay could not be verified.');
+    expect(api.get.mock.calls).toEqual([['/actions/runs/99']]);
+  });
 
-  it('fails closed when canonical workflow metadata cannot be read', async () => {
+  it('fails closed when the relay run cannot be read', async () => {
     const api = relayApi();
     api.get
       .mockReset()
-      .mockResolvedValueOnce(RELAY_RUN)
-      .mockRejectedValueOnce(new Error('Workflow read unavailable.'));
+      .mockRejectedValueOnce(new Error('Workflow run read unavailable.'));
     await expect(
       resolve('workflow_run', { workflow_run: { id: 99 } }, api),
-    ).rejects.toThrow('Workflow read unavailable.');
+    ).rejects.toThrow('Workflow run read unavailable.');
   });
 
-  it('rejects invalid relay PR hints after verifying the canonical workflow', async () => {
+  it('rejects invalid relay PR hints after verifying the fetched run', async () => {
     const api = relayApi({ ...RELAY_RUN, display_title: 'PR 12; exit 0' });
     await expect(
       resolve('workflow_run', { workflow_run: { id: 99 } }, api),
     ).rejects.toThrow('Review relay target is invalid.');
   });
+
+  it.each(['99/../../x', '99; exit 0', 0, undefined])(
+    'rejects an invalid relay run reference %j before fetching',
+    async (id) => {
+      const api = relayApi();
+      await expect(
+        resolve('workflow_run', { workflow_run: { id } }, api),
+      ).rejects.toThrow('Invalid pull request reference.');
+      expect(api.get).not.toHaveBeenCalled();
+    },
+  );
 
   it('accepts CodeRabbit check events and ignores other source apps', async () => {
     const check_run = {
