@@ -36,6 +36,8 @@ Stop infrastructure with `npm run infra:down`. The named PostgreSQL volume retai
 
 ## Development
 
+See [the contribution guide](CONTRIBUTING.md#pull-request-and-review-workflow) for the pull request and review workflow.
+
 ```sh
 npm run format:check
 npm run lint
