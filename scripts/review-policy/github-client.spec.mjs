@@ -80,6 +80,33 @@ describe('GitHub review metadata client', () => {
     ]);
   });
 
+  it('creates or updates the recorded review request comment in the repository', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockImplementation(async () => Response.json({ id: 1 }));
+    const api = client(fetchImpl);
+    await api.writePullComment(2, undefined, 'Request record');
+    await api.writePullComment(2, 1, 'Updated record');
+    expect(
+      fetchImpl.mock.calls.map(([url, options]) => [
+        new URL(url).pathname,
+        options.method,
+        JSON.parse(options.body),
+      ]),
+    ).toEqual([
+      [
+        `/repos/${REPOSITORY}/issues/2/comments`,
+        'POST',
+        { body: 'Request record' },
+      ],
+      [
+        `/repos/${REPOSITORY}/issues/comments/1`,
+        'PATCH',
+        { body: 'Updated record' },
+      ],
+    ]);
+  });
+
   it('retries a transient response once without exposing response bodies', async () => {
     const fetchImpl = vi
       .fn()

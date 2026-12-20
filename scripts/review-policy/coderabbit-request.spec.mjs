@@ -44,6 +44,7 @@ function fixture({
     [SHA, [ciRun('build', ACTIONS_APP), ciRun(TALENTIM_CHECK, TALENTIM_APP)]],
   ]);
   const statuses = new Map();
+  const comments = [];
   const api = {
     get: vi.fn(async (path) => {
       switch (path) {
@@ -59,6 +60,7 @@ function fixture({
     }),
     list: vi.fn(async (path) => {
       if (path === '/pulls/1/reviews') return reviews;
+      if (path === '/issues/1/comments') return comments;
       const [, sha, name] =
         /^\/commits\/([a-f0-9]{40})\/(statuses|check-runs\?filter=all)$/.exec(
           path,
@@ -66,6 +68,18 @@ function fixture({
       return (name === 'statuses' ? statuses : runs).get(sha) ?? [];
     }),
     ensureLabel: vi.fn(async () => {}),
+    writePullComment: vi.fn(async (_number, id, body) => {
+      const comment = comments.find((item) => item.id === id);
+      if (comment) {
+        comment.body = body;
+        return;
+      }
+      comments.push({
+        id: 1,
+        body,
+        user: { login: 'github-actions[bot]', type: 'Bot' },
+      });
+    }),
     removeLabel: vi.fn(async () => {
       target.labels = [];
     }),
@@ -229,6 +243,44 @@ describe('requesting a CodeRabbit review after CI', () => {
     expect(api.addLabel).toHaveBeenCalledTimes(1);
   });
 
+  it('recovers a successful label write before a draft transition removes it', async () => {
+    const { api, target, reconcile, statuses } = fixture();
+    api.publishStatus.mockImplementationOnce(
+      api.publishStatus.getMockImplementation(),
+    );
+    api.publishStatus.mockRejectedValueOnce(new Error('GitHub unavailable'));
+    await expect(reconcile()).rejects.toThrow();
+    target.draft = true;
+    expect(await reconcile()).toBe('draft');
+    expect(statuses.get(SHA)[0].state).toBe('success');
+    expect(api.removeLabel).toHaveBeenCalledWith(1, LABEL.name);
+    target.draft = false;
+    expect(await reconcile()).toBe('already-requested');
+    expect(api.addLabel).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not use another commit’s label to complete an interrupted request', async () => {
+    const { api, target, runs, reconcile, statuses } = fixture();
+    const writeComment = api.writePullComment.getMockImplementation();
+    api.writePullComment.mockImplementationOnce(async (...args) => {
+      await writeComment(...args);
+      target.head = { sha: OTHER_SHA };
+    });
+    expect(await reconcile()).toBe('head-changed');
+    expect(statuses.get(SHA)[0].state).toBe('pending');
+    expect(api.addLabel).not.toHaveBeenCalled();
+
+    runs.set(OTHER_SHA, [
+      ciRun('build', ACTIONS_APP, { head_sha: OTHER_SHA }),
+      ciRun(TALENTIM_CHECK, TALENTIM_APP, { head_sha: OTHER_SHA }),
+    ]);
+    expect(await reconcile()).toBe('requested');
+    target.head = { sha: SHA };
+    expect(await reconcile()).toBe('requested');
+    expect(api.addLabel).toHaveBeenCalledTimes(2);
+    expect(api.removeLabel).toHaveBeenCalledWith(1, LABEL.name);
+  });
+
   it('rechecks the head before writing the label and cleans up a racing push', async () => {
     const before = fixture();
     before.api.ensureLabel.mockImplementation(async () => {
@@ -244,7 +296,7 @@ describe('requesting a CodeRabbit review after CI', () => {
     });
     expect(await during.reconcile()).toBe('head-changed');
     expect(during.api.removeLabel).toHaveBeenCalledWith(1, LABEL.name);
-    expect(during.statuses.get(SHA)[0].state).toBe('pending');
+    expect(during.statuses.get(SHA)[0].state).toBe('success');
   });
 
   it('skips drafts and heads already reviewed by CodeRabbit', async () => {

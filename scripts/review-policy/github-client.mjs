@@ -118,6 +118,21 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
     });
   }
 
+  function writePullComment(number, commentId, body) {
+    if (commentId != null) {
+      if (!Number.isSafeInteger(commentId) || commentId < 1)
+        throw new Error('Invalid review request comment reference.');
+      return request(`/issues/comments/${commentId}`, {
+        method: 'PATCH',
+        body: { body },
+      });
+    }
+    return request(`/issues/${number}/comments`, {
+      method: 'POST',
+      body: { body },
+    });
+  }
+
   return {
     get: request,
     list,
@@ -126,5 +141,6 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
     ensureLabel,
     addLabel,
     removeLabel,
+    writePullComment,
   };
 }

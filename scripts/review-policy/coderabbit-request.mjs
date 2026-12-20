@@ -12,6 +12,7 @@ const REVIEW_LABEL = {
   description: 'Required CI passed and CodeRabbit review was requested.',
 };
 const MINIMUM_STARS = 10;
+const REQUEST_COMMENT = /^<!-- coderabbit-request:([a-f0-9]{40}) -->\n/;
 const REQUESTING = {
   state: 'pending',
   description: 'Requesting CodeRabbit review for this pull request.',
@@ -23,6 +24,22 @@ const REQUESTED = {
 
 function hasReviewLabel(pull) {
   return pull.labels.some((label) => label.name === REVIEW_LABEL.name);
+}
+
+async function readRequestComment(api, number) {
+  const comments = await api.list(`/issues/${number}/comments`);
+  const comment = comments.findLast(
+    (item) =>
+      item.user?.login === 'github-actions[bot]' &&
+      item.user.type === 'Bot' &&
+      REQUEST_COMMENT.test(item.body),
+  );
+  if (!comment) return null;
+  return { id: comment.id, sha: REQUEST_COMMENT.exec(comment.body)[1] };
+}
+
+function readRequestState(statuses, context) {
+  return statuses.find((status) => status.context === context)?.state;
 }
 
 async function readRuns(api, sha) {
@@ -41,24 +58,33 @@ export async function requestCoderabbitAfterCi({ api, repository, number }) {
   const { sha } = pull.head;
   const mergeSha = pull.merge_commit_sha;
   const labelPresent = hasReviewLabel(pull);
-  if (pull.draft) {
-    if (labelPresent) await api.removeLabel(pullNumber, REVIEW_LABEL.name);
-    return 'draft';
-  }
+  if (pull.draft && !labelPresent) return 'draft';
 
   const statusContext = `coderabbit-request/pr-${pullNumber}`;
   const statuses = await api.list(`/commits/${sha}/statuses`);
-  const request = statuses.find((status) => status.context === statusContext);
-  if (request?.state === 'success') return 'already-requested';
+  let requestState = readRequestState(statuses, statusContext);
+  let requestComment;
 
   if (labelPresent) {
-    if (request?.state === 'pending') {
-      // The label write succeeded before a prior run could record completion.
-      await api.publishStatus(sha, statusContext, REQUESTED);
-      return 'already-requested';
+    requestComment = await readRequestComment(api, pullNumber);
+    if (requestComment) {
+      const labelHead = requestComment.sha;
+      const labelStatuses =
+        labelHead === sha
+          ? statuses
+          : await api.list(`/commits/${labelHead}/statuses`);
+      if (readRequestState(labelStatuses, statusContext) === 'pending') {
+        // A label without its recorded head is insufficient recovery evidence.
+        await api.publishStatus(labelHead, statusContext, REQUESTED);
+        if (labelHead === sha) requestState = 'success';
+      }
     }
-    await api.removeLabel(pullNumber, REVIEW_LABEL.name);
+    if (pull.draft || requestComment?.sha !== sha || requestState !== 'success')
+      await api.removeLabel(pullNumber, REVIEW_LABEL.name);
   }
+
+  if (pull.draft) return 'draft';
+  if (requestState === 'success') return 'already-requested';
 
   const repo = await api.get('');
   if (repo.private !== false || !(repo.stargazers_count >= MINIMUM_STARS))
@@ -100,18 +126,28 @@ export async function requestCoderabbitAfterCi({ api, repository, number }) {
 
   await api.ensureLabel(REVIEW_LABEL);
   if (!isCurrent(await api.get(path))) return 'head-changed';
-  if (request?.state !== 'pending')
+  if (requestState !== 'pending')
     await api.publishStatus(sha, statusContext, REQUESTING);
+  if (requestComment === undefined)
+    requestComment = await readRequestComment(api, pullNumber);
+  if (requestComment?.sha !== sha) {
+    const commentBody = [
+      `<!-- coderabbit-request:${sha} -->`,
+      `Required CI passed for \`${sha.slice(0, 12)}\`. GitHub Actions is tracking the CodeRabbit review request for this commit.`,
+    ].join('\n');
+    await api.writePullComment(pullNumber, requestComment?.id, commentBody);
+  }
   if (!isCurrent(await api.get(path))) return 'head-changed';
   const labels = await api.addLabel(pullNumber, REVIEW_LABEL.name);
   if (!labels.some((label) => label.name === REVIEW_LABEL.name))
     throw new Error('GitHub did not apply the review label.');
 
-  // GitHub labels are PR-scoped. Clean up if the head moves during the write.
+  // Keep the label available for recovery if recording the write fails.
+  await api.publishStatus(sha, statusContext, REQUESTED);
+  // GitHub labels target the PR. A push can race the label webhook.
   if (!isCurrent(await api.get(path))) {
     await api.removeLabel(pullNumber, REVIEW_LABEL.name);
     return 'head-changed';
   }
-  await api.publishStatus(sha, statusContext, REQUESTED);
   return 'requested';
 }
