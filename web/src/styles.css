@@ -371,6 +371,17 @@ button svg {
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+.om-button.turn-feedback-button {
+  padding: 0;
+}
+.om-button.turn-feedback-button:hover {
+  background: var(--user, #f0edf7);
+}
+.om-button.turn-feedback-button-active,
+.om-button.turn-feedback-button-active:hover {
+  background: var(--user, #efedf5);
+  border-color: currentColor;
+}
 .message h2 {
   font-size: 1.2rem;
   font-weight: 550;
