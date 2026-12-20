@@ -6,6 +6,8 @@ const CI_WORKFLOW_PATHS = new Set([
   '.github/workflows/terraform.yml',
 ]);
 const REVIEW_CONTEXTS = new Set(['CodeRabbit', STATUS_CONTEXT]);
+const TALENTIM_GATE = 'Talentim Experience gate';
+const TALENTIM_APP_ID = 6044586;
 
 export function parsePullNumber(value) {
   const number = Number(value);
@@ -47,10 +49,7 @@ export async function resolveCoderabbitPulls({
     }
     case 'check_run': {
       const check = event.check_run;
-      if (
-        check?.app?.id !== 6044586 ||
-        check.name !== 'Talentim Experience gate'
-      )
+      if (check?.app?.id !== TALENTIM_APP_ID || check.name !== TALENTIM_GATE)
         return [];
       sha = check.head_sha;
       break;
@@ -95,21 +94,29 @@ function checkResult(required, { runs, statuses }) {
     (candidate) => candidate.context === required.context,
   );
   const runPassed = run?.status === 'completed' && run.conclusion === 'success';
+  // Talentim still has to pass before merging. Its review phase depends on
+  // CodeRabbit, so it cannot be a prerequisite for requesting that review.
+  const waitingForCodeRabbit =
+    required.context === TALENTIM_GATE &&
+    required.integration_id === TALENTIM_APP_ID &&
+    run?.status === 'in_progress' &&
+    run.conclusion === null &&
+    run.output?.title === 'Waiting for CodeRabbit';
   return {
     present: Boolean(run || status),
-    passed:
+    readyForReview:
       (run
-        ? runPassed
+        ? runPassed || waitingForCodeRabbit
         : required.integration_id == null && status?.state === 'success') &&
       (!status || status.state === 'success'),
   };
 }
 
-export function ciPassed(required, head, merge) {
+export function ciReadyForReview(required, head, merge) {
   return required.every((check) => {
     const mergeResult = merge && checkResult(check, merge);
     return mergeResult?.present
-      ? mergeResult.passed
-      : checkResult(check, head).passed;
+      ? mergeResult.readyForReview
+      : checkResult(check, head).readyForReview;
   });
 }

@@ -15,7 +15,7 @@ on:
     workflows: [application, security, terraform]
     types: [completed]
   check_run:
-    types: [completed]
+    types: [created, completed]
   workflow_dispatch:
     inputs:
       pull_request:

@@ -14,6 +14,11 @@ const ACTIONS_APP = 15368;
 const TALENTIM_APP = 6044586;
 const TALENTIM_CHECK = 'Talentim Experience gate';
 const LABEL = { name: 'review-ready' };
+const WAITING_FOR_CODERABBIT = {
+  status: 'in_progress',
+  conclusion: null,
+  output: { title: 'Waiting for CodeRabbit' },
+};
 const RULES = [
   {
     type: 'required_status_checks',
@@ -196,6 +201,57 @@ describe('requesting a CodeRabbit review after CI', () => {
       ciRun('build', ACTIONS_APP),
       ciRun(TALENTIM_CHECK, ACTIONS_APP),
       ciRun(TALENTIM_CHECK, TALENTIM_APP, { head_sha: OTHER_SHA }),
+    ]);
+    expect(await reconcile()).toBe('waiting-for-ci');
+    expect(api.addLabel).not.toHaveBeenCalled();
+  });
+
+  it('requests review when the trusted Talentim check is waiting for CodeRabbit', async () => {
+    const { api, runs, reconcile } = fixture();
+    runs.set(SHA, [
+      ciRun('build', ACTIONS_APP),
+      ciRun(TALENTIM_CHECK, TALENTIM_APP, WAITING_FOR_CODERABBIT),
+    ]);
+    expect(await reconcile()).toBe('requested');
+    expect(api.addLabel).toHaveBeenCalledWith(1, LABEL.name);
+  });
+
+  it.each([
+    {
+      status: 'in_progress',
+      conclusion: null,
+      output: { title: 'Validating task assignment' },
+    },
+    { ...WAITING_FOR_CODERABBIT, status: 'queued' },
+    { ...WAITING_FOR_CODERABBIT, status: 'completed', conclusion: 'failure' },
+  ])(
+    'waits when the Talentim check is $status with $output.title',
+    async (gate) => {
+      const { api, runs, reconcile } = fixture();
+      runs.set(SHA, [
+        ciRun('build', ACTIONS_APP),
+        ciRun(TALENTIM_CHECK, TALENTIM_APP, gate),
+      ]);
+      expect(await reconcile()).toBe('waiting-for-ci');
+      expect(api.addLabel).not.toHaveBeenCalled();
+    },
+  );
+
+  it('still waits for independent CI when Talentim is ready for CodeRabbit', async () => {
+    const { api, runs, reconcile } = fixture();
+    runs.set(SHA, [
+      ciRun('build', ACTIONS_APP, { conclusion: 'failure' }),
+      ciRun(TALENTIM_CHECK, TALENTIM_APP, WAITING_FOR_CODERABBIT),
+    ]);
+    expect(await reconcile()).toBe('waiting-for-ci');
+    expect(api.addLabel).not.toHaveBeenCalled();
+  });
+
+  it('rejects the waiting message from a different app', async () => {
+    const { api, runs, reconcile } = fixture();
+    runs.set(SHA, [
+      ciRun('build', ACTIONS_APP),
+      ciRun(TALENTIM_CHECK, ACTIONS_APP, WAITING_FOR_CODERABBIT),
     ]);
     expect(await reconcile()).toBe('waiting-for-ci');
     expect(api.addLabel).not.toHaveBeenCalled();

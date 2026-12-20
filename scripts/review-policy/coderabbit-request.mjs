@@ -1,5 +1,5 @@
 import {
-  ciPassed,
+  ciReadyForReview,
   isTargetPull,
   parsePullNumber,
   requiredCiChecks,
@@ -100,7 +100,13 @@ export async function requestCoderabbitAfterCi({ api, repository, number }) {
         ]).then(([runs, statuses]) => ({ runs, statuses }))
       : null,
   ]);
-  if (!ciPassed(requiredCiChecks(rules), { runs: headRuns, statuses }, merge))
+  if (
+    !ciReadyForReview(
+      requiredCiChecks(rules),
+      { runs: headRuns, statuses },
+      merge,
+    )
+  )
     return 'waiting-for-ci';
 
   const reviews = await api.list(`${path}/reviews`);
