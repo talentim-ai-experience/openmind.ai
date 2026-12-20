@@ -19,10 +19,10 @@ Never submit `.env.local`, state files, plan files, caches, credentials, paid-pr
 3. Run relevant tests, linting, and type checks during development, then the required repository checks below before requesting review.
 4. Optionally run a local review through the official [CodeRabbit IDE extension](https://docs.coderabbit.ai/ide) or [CLI](https://docs.coderabbit.ai/cli). Use included free allowances only; local review is optional and never a paid prerequisite.
 5. Open a non-draft pull request targeting `main`, using the PR template and linking the original issue. Use `Closes #ISSUE_NUMBER` only when the PR fully resolves it; use `Refs #ISSUE_NUMBER` for partial work. Map each acceptance criterion to implementation and verification, and identify remaining work.
-6. Receive CodeRabbit's automated feedback, including linked-issue assessment. If manual triggering is required, post the command below in a PR comment.
+6. Wait for the required CI checks to pass and CodeRabbit to review the PR, including linked-issue assessment. If manual triggering is required, a maintainer can post the command below.
 7. Understand and address meaningful findings. Feedback should explain the issue, impact, engineering principle, and a practical solution, distinguishing critical issues, required improvements, and optional recommendations. Ask for clarification or explain a disagreement with evidence; do not blindly apply generated fixes.
 8. Push improvements and rerun the affected checks.
-9. Receive an incremental review of the new commits. Trigger it manually again where required. If CodeRabbit requested changes and the commit has not changed, request a full review after addressing or discussing the finding; closing its threads alone does not satisfy the review gate.
+9. Wait for CI and a new review after pushing fixes. A maintainer can request another review when manual triggering is required. If CodeRabbit requested changes and the commit has not changed, request a full review after addressing or discussing the finding. Closing its threads alone does not satisfy the review gate.
 10. Wait for CodeRabbit to approve the latest reviewed commit, resolve every review conversation, and confirm all required CI checks plus `CodeRabbit` and `review-policy` pass.
 11. A contributor with merge permission may merge the PR once these requirements pass. A separate human approval is not required by this policy.
 
@@ -30,7 +30,7 @@ Never submit `.env.local`, state files, plan files, caches, credentials, paid-pr
 @coderabbitai review
 ```
 
-Under CodeRabbit's current [Open Source policy](https://docs.coderabbit.ai/management/plans#rate-limits), public repositories with fewer than 10 GitHub stars require manual review triggering, including after additional pushes. The configuration enables initial and incremental automatic reviews where policy permits, skips drafts, and allows reviews of external-fork PRs targeting `main`. Reviews are subject to OSS rate and file limits; wait for the allowance to refill rather than enabling usage billing.
+Under CodeRabbit's current [Open Source policy](https://docs.coderabbit.ai/management/plans#rate-limits), public repositories with fewer than 10 GitHub stars require manual review triggering, including after additional pushes. When OSS policy permits automated reviews, GitHub Actions adds `review-ready` after required CI passes to request a review for the current commit. Drafts are excluded, and the upstream workflow supports external-fork PRs targeting `main`. Reviews are subject to OSS rate and file limits; wait for the allowance to refill rather than enabling usage billing.
 
 CodeRabbit complements existing CI and contributor review. Its issue assessment is reported in warning mode, while actionable findings require resolution before CodeRabbit approves. The merge policy requires its approval on the latest reviewed commit and all review conversations resolved. A green native CodeRabbit check alone is insufficient: the separate `review-policy` status verifies the recorded review. Contributors remain responsible for understanding and validating changes; AI approval does not establish that every requirement is satisfied. CodeRabbit may approve a review but must not modify code or merge PRs. See [merge protection](docs/MERGE_PROTECTION.md) for activation, limits, and recovery steps.
 

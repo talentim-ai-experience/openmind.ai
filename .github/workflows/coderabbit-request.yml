@@ -1,0 +1,77 @@
+name: coderabbit-request
+on:
+  pull_request_target:
+    branches: [main]
+    types:
+      [
+        opened,
+        synchronize,
+        reopened,
+        ready_for_review,
+        converted_to_draft,
+        edited,
+      ]
+  workflow_run:
+    workflows: [application, security, terraform]
+    types: [completed]
+  check_run:
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Pull request number to recheck for CodeRabbit readiness
+        required: true
+        type: number
+permissions: {}
+
+jobs:
+  resolve:
+    if: >-
+      github.repository == 'talentim-ai-experience/openmind.ai' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'check_run' ||
+      (github.event.check_run.app.id == 6044586 && github.event.check_run.name == 'Talentim Experience gate'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pull_requests: ${{ steps.resolve.outputs.pull_requests }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/review-policy/run-coderabbit-request.mjs resolve
+
+  request:
+    needs: resolve
+    if: needs.resolve.outputs.pull_requests != '' && needs.resolve.outputs.pull_requests != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        pull_request: ${{ fromJSON(needs.resolve.outputs.pull_requests) }}
+    concurrency:
+      group: coderabbit-request-pr-${{ matrix.pull_request }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+      statuses: write
+    steps:
+      # This job uses only the default branch and never reads workflow artifacts.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ matrix.pull_request }}
+        run: node scripts/review-policy/run-coderabbit-request.mjs request

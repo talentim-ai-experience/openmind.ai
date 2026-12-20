@@ -13,15 +13,21 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
     throw new Error('GitHub review-policy credentials are unavailable.');
   const prefix = `/repos/${repository}`;
 
-  async function request(path, body) {
+  async function request(
+    path,
+    { method = 'GET', body, allowMissing = false } = {},
+  ) {
     const url = new URL(`${API_ORIGIN}${prefix}${path}`);
-    if (!path.startsWith('/') || !url.pathname.startsWith(`${prefix}/`))
+    if (
+      (path !== '' && !path.startsWith('/')) ||
+      (url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`))
+    )
       throw new Error('Invalid metadata path.');
     for (let attempt = 0; attempt < 2; attempt++) {
       let response;
       try {
         response = await fetchImpl(url.href, {
-          method: body === undefined ? 'GET' : 'POST',
+          method,
           redirect: 'error',
           headers: {
             Accept: 'application/vnd.github+json',
@@ -43,7 +49,9 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
         await delay(250);
         continue;
       }
+      if (response.status === 404 && allowMissing) return null;
       if (!response.ok) throw new Error('GitHub metadata request failed.');
+      if (response.status === 204) return null;
       try {
         return await response.json();
       } catch {
@@ -69,14 +77,54 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
     throw new Error('GitHub metadata pagination limit reached.');
   }
 
-  function publish(sha, decision) {
+  function publishStatus(sha, context, decision) {
     if (!SHA_PATTERN.test(sha)) throw new Error('Invalid commit reference.');
     return request(`/statuses/${sha}`, {
-      context: STATUS_CONTEXT,
-      state: decision.state,
-      description: decision.description,
+      method: 'POST',
+      body: {
+        context,
+        state: decision.state,
+        description: decision.description,
+      },
     });
   }
 
-  return { get: request, list, publish };
+  function publish(sha, decision) {
+    return publishStatus(sha, STATUS_CONTEXT, decision);
+  }
+
+  async function ensureLabel(label) {
+    const path = `/labels/${encodeURIComponent(label.name)}`;
+    if (await request(path, { allowMissing: true })) return;
+    try {
+      await request('/labels', { method: 'POST', body: label });
+    } catch (error) {
+      // A job for another PR may have created the shared label first.
+      if (!(await request(path, { allowMissing: true }))) throw error;
+    }
+  }
+
+  function addLabel(number, name) {
+    return request(`/issues/${number}/labels`, {
+      method: 'POST',
+      body: { labels: [name] },
+    });
+  }
+
+  function removeLabel(number, name) {
+    return request(`/issues/${number}/labels/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+      allowMissing: true,
+    });
+  }
+
+  return {
+    get: request,
+    list,
+    publish,
+    publishStatus,
+    ensureLabel,
+    addLabel,
+    removeLabel,
+  };
 }

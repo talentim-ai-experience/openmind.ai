@@ -1,0 +1,266 @@
+import { describe, expect, it, vi } from 'vitest';
+import { resolveCoderabbitPulls } from './coderabbit-readiness.mjs';
+import { requestCoderabbitAfterCi } from './coderabbit-request.mjs';
+import {
+  botReview,
+  check,
+  OTHER_SHA,
+  pull,
+  REPOSITORY,
+  SHA,
+} from './testing/fixtures.mjs';
+
+const ACTIONS_APP = 15368;
+const TALENTIM_APP = 6044586;
+const TALENTIM_CHECK = 'Talentim Experience gate';
+const LABEL = { name: 'review-ready' };
+const RULES = [
+  {
+    type: 'required_status_checks',
+    parameters: {
+      required_status_checks: [
+        { context: 'build', integration_id: ACTIONS_APP },
+        { context: TALENTIM_CHECK, integration_id: TALENTIM_APP },
+        { context: 'CodeRabbit', integration_id: 347564 },
+        { context: 'review-policy', integration_id: ACTIONS_APP },
+      ],
+    },
+  },
+];
+
+function ciRun(name, app, overrides = {}) {
+  return check({ name, app: { id: app }, ...overrides });
+}
+
+function fixture({
+  stars = 10,
+  draft = false,
+  labels = [],
+  rules = RULES,
+  reviews = [],
+} = {}) {
+  const target = pull({ draft, labels, merge_commit_sha: null });
+  const runs = new Map([
+    [SHA, [ciRun('build', ACTIONS_APP), ciRun(TALENTIM_CHECK, TALENTIM_APP)]],
+  ]);
+  const statuses = new Map();
+  const api = {
+    get: vi.fn(async (path) => {
+      switch (path) {
+        case '/pulls/1':
+          return { ...target };
+        case '/rules/branches/main':
+          return rules;
+        case '':
+          return { private: false, stargazers_count: stars };
+        default:
+          throw new Error(`Unexpected GET ${path}`);
+      }
+    }),
+    list: vi.fn(async (path) => {
+      if (path === '/pulls/1/reviews') return reviews;
+      const [, sha, name] =
+        /^\/commits\/([a-f0-9]{40})\/(statuses|check-runs\?filter=all)$/.exec(
+          path,
+        );
+      return (name === 'statuses' ? statuses : runs).get(sha) ?? [];
+    }),
+    ensureLabel: vi.fn(async () => {}),
+    removeLabel: vi.fn(async () => {
+      target.labels = [];
+    }),
+    addLabel: vi.fn(async () => {
+      target.labels = [LABEL];
+      return target.labels;
+    }),
+    publishStatus: vi.fn(async (sha, context, decision) => {
+      const status = {
+        context,
+        state: decision.state,
+        creator: null,
+      };
+      statuses.set(sha, [status, ...(statuses.get(sha) ?? [])]);
+    }),
+  };
+  return {
+    api,
+    target,
+    runs,
+    statuses,
+    reconcile: () =>
+      requestCoderabbitAfterCi({ api, repository: REPOSITORY, number: 1 }),
+  };
+}
+
+describe('CodeRabbit request targets', () => {
+  it('finds a fork PR by head SHA when a completed workflow has no PR references', async () => {
+    const api = {
+      list: vi.fn(async () => [
+        pull(),
+        pull({ number: 2, head: { sha: OTHER_SHA } }),
+        pull({ number: 3, state: 'closed' }),
+      ]),
+    };
+    const event = {
+      repository: { full_name: REPOSITORY },
+      workflow_run: {
+        path: '.github/workflows/application.yml',
+        event: 'pull_request',
+        head_sha: SHA,
+        pull_requests: [],
+      },
+    };
+    expect(
+      await resolveCoderabbitPulls({
+        api,
+        event,
+        eventName: 'workflow_run',
+        repository: REPOSITORY,
+      }),
+    ).toEqual([1]);
+    event.workflow_run.event = 'push';
+    expect(
+      await resolveCoderabbitPulls({
+        api,
+        event,
+        eventName: 'workflow_run',
+        repository: REPOSITORY,
+      }),
+    ).toEqual([]);
+  });
+
+  it('uses the Talentim check from its own app as a hint for the current test merge commit', async () => {
+    const api = {
+      list: vi.fn(async () => [pull({ merge_commit_sha: OTHER_SHA })]),
+    };
+    const event = {
+      repository: { full_name: REPOSITORY },
+      check_run: ciRun(TALENTIM_CHECK, TALENTIM_APP, { head_sha: OTHER_SHA }),
+    };
+    expect(
+      await resolveCoderabbitPulls({
+        api,
+        event,
+        eventName: 'check_run',
+        repository: REPOSITORY,
+      }),
+    ).toEqual([1]);
+    event.check_run.app.id = ACTIONS_APP;
+    expect(
+      await resolveCoderabbitPulls({
+        api,
+        event,
+        eventName: 'check_run',
+        repository: REPOSITORY,
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe('requesting a CodeRabbit review after CI', () => {
+  it.each([9, 0])('leaves the review manual at %s stars', async (stars) => {
+    const { api, reconcile } = fixture({ stars });
+    expect(await reconcile()).toBe('manual-review');
+    expect(api.addLabel).not.toHaveBeenCalled();
+  });
+
+  it.each(['failure', 'skipped', 'neutral', 'cancelled'])(
+    'waits for a successful required check instead of %s',
+    async (conclusion) => {
+      const { api, runs, reconcile } = fixture();
+      runs
+        .get(SHA)
+        .push(ciRun(TALENTIM_CHECK, TALENTIM_APP, { id: 11, conclusion }));
+      expect(await reconcile()).toBe('waiting-for-ci');
+      expect(api.addLabel).not.toHaveBeenCalled();
+    },
+  );
+
+  it('requires the configured app and ignores successes on another commit', async () => {
+    const { api, runs, reconcile } = fixture();
+    runs.set(SHA, [
+      ciRun('build', ACTIONS_APP),
+      ciRun(TALENTIM_CHECK, ACTIONS_APP),
+      ciRun(TALENTIM_CHECK, TALENTIM_APP, { head_sha: OTHER_SHA }),
+    ]);
+    expect(await reconcile()).toBe('waiting-for-ci');
+    expect(api.addLabel).not.toHaveBeenCalled();
+  });
+
+  it('uses a current test merge result before falling back to the head result', async () => {
+    const { api, target, runs, reconcile } = fixture();
+    target.merge_commit_sha = OTHER_SHA;
+    runs.set(OTHER_SHA, [
+      ciRun('build', ACTIONS_APP, {
+        head_sha: OTHER_SHA,
+        conclusion: 'failure',
+      }),
+    ]);
+    expect(await reconcile()).toBe('waiting-for-ci');
+    expect(api.addLabel).not.toHaveBeenCalled();
+    runs.set(OTHER_SHA, [ciRun('build', ACTIONS_APP, { head_sha: OTHER_SHA })]);
+    expect(await reconcile()).toBe('requested');
+  });
+
+  it('requests once per head, resets the label on a push, and waits for its CI', async () => {
+    const { api, target, runs, reconcile } = fixture();
+    expect(await reconcile()).toBe('requested');
+    expect(await reconcile()).toBe('already-requested');
+    expect(api.addLabel).toHaveBeenCalledTimes(1);
+    target.head = { sha: OTHER_SHA };
+    expect(await reconcile()).toBe('waiting-for-ci');
+    expect(api.removeLabel).toHaveBeenCalledWith(1, LABEL.name);
+    runs.set(OTHER_SHA, [
+      ciRun('build', ACTIONS_APP, { head_sha: OTHER_SHA }),
+      ciRun(TALENTIM_CHECK, TALENTIM_APP, { head_sha: OTHER_SHA }),
+    ]);
+    expect(await reconcile()).toBe('requested');
+    expect(api.addLabel).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers a completed label write without requesting a duplicate review', async () => {
+    const { api, reconcile } = fixture();
+    api.publishStatus.mockImplementationOnce(
+      api.publishStatus.getMockImplementation(),
+    );
+    api.publishStatus.mockRejectedValueOnce(new Error('GitHub unavailable'));
+    await expect(reconcile()).rejects.toThrow();
+    expect(await reconcile()).toBe('already-requested');
+    expect(api.addLabel).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechecks the head before writing the label and cleans up a racing push', async () => {
+    const before = fixture();
+    before.api.ensureLabel.mockImplementation(async () => {
+      before.target.head = { sha: OTHER_SHA };
+    });
+    expect(await before.reconcile()).toBe('head-changed');
+    expect(before.api.addLabel).not.toHaveBeenCalled();
+    const during = fixture();
+    during.api.addLabel.mockImplementation(async () => {
+      during.target.head = { sha: OTHER_SHA };
+      during.target.labels = [LABEL];
+      return [LABEL];
+    });
+    expect(await during.reconcile()).toBe('head-changed');
+    expect(during.api.removeLabel).toHaveBeenCalledWith(1, LABEL.name);
+    expect(during.statuses.get(SHA)[0].state).toBe('pending');
+  });
+
+  it('skips drafts and heads already reviewed by CodeRabbit', async () => {
+    const draft = fixture({ draft: true, labels: [LABEL] });
+    expect(await draft.reconcile()).toBe('draft');
+    expect(draft.api.removeLabel).toHaveBeenCalledWith(1, LABEL.name);
+    const reviewed = fixture({ reviews: [botReview()] });
+    expect(await reviewed.reconcile()).toBe('already-reviewed');
+    expect(reviewed.api.addLabel).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the required CI rules cannot be established', async () => {
+    const { api, reconcile } = fixture({ rules: [] });
+    await expect(reconcile()).rejects.toThrow(
+      'Required CI checks are unavailable.',
+    );
+    expect(api.addLabel).not.toHaveBeenCalled();
+  });
+});
