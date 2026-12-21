@@ -7,6 +7,7 @@ import {
   botReview,
   check,
   pull,
+  rateLimitComment,
 } from './testing/fixtures.mjs';
 
 function apiFixture() {
@@ -37,6 +38,85 @@ describe('review policy publication', () => {
       return [pull()];
     });
     await enforce(api);
+    expect(api.publish).toHaveBeenLastCalledWith(
+      SHA,
+      expect.objectContaining({ state: 'success' }),
+    );
+  });
+
+  it('reports a later current-head quota comment even when the native check still says skipped', async () => {
+    const api = apiFixture();
+    const staleCheck = check({
+      conclusion: 'skipped',
+      output: { title: 'Review skipped: incremental reviews are disabled' },
+    });
+    api.list.mockImplementation(async (path) => {
+      if (path.startsWith('/pulls?')) return [pull()];
+      if (path.startsWith('/commits/')) return [staleCheck];
+      if (path === '/issues/1/comments') return [rateLimitComment()];
+      return [];
+    });
+    await enforce(api);
+    expect(api.publish).toHaveBeenLastCalledWith(SHA, {
+      state: 'pending',
+      description:
+        'CodeRabbit review limit reached. Last reported wait: 35 minutes.',
+      targetUrl: 'https://github.com/example/openmind/pull/1#issuecomment-42',
+    });
+  });
+
+  it('keeps the latest check reason when quota comments have another author, commit, or earlier timestamp', async () => {
+    const api = apiFixture();
+    api.list.mockImplementation(async (path) => {
+      if (path.startsWith('/pulls?')) return [pull()];
+      if (path.startsWith('/commits/'))
+        return [
+          check({
+            conclusion: 'skipped',
+            output: {
+              title: 'Review skipped: incremental reviews are disabled',
+            },
+          }),
+        ];
+      if (path === '/issues/1/comments')
+        return [
+          rateLimitComment(OTHER_SHA),
+          rateLimitComment(SHA, {
+            user: { type: 'User', login: 'coderabbitai[bot]' },
+          }),
+          rateLimitComment(SHA, { updated_at: '2026-01-01T00:00:15Z' }),
+        ];
+      return [];
+    });
+    await enforce(api);
+    expect(api.publish).toHaveBeenLastCalledWith(SHA, {
+      state: 'pending',
+      description: 'CodeRabbit skipped incremental review of this commit.',
+    });
+  });
+
+  it('does not replace a running or approved review with a previous quota comment', async () => {
+    const api = apiFixture();
+    const running = check({ status: 'in_progress', conclusion: null });
+    api.list.mockImplementation(async (path) => {
+      if (path.startsWith('/pulls?')) return [pull()];
+      if (path.startsWith('/commits/')) return [running];
+      if (path === '/issues/1/comments') return [rateLimitComment()];
+      return [botReview()];
+    });
+    await enforce(api);
+    expect(api.list).not.toHaveBeenCalledWith('/issues/1/comments');
+    expect(api.publish).toHaveBeenLastCalledWith(
+      SHA,
+      expect.objectContaining({
+        state: 'pending',
+        description: expect.stringMatching(/Waiting for a completed/),
+      }),
+    );
+    running.status = 'completed';
+    running.conclusion = 'success';
+    await enforce(api);
+    expect(api.list).not.toHaveBeenCalledWith('/issues/1/comments');
     expect(api.publish).toHaveBeenLastCalledWith(
       SHA,
       expect.objectContaining({ state: 'success' }),

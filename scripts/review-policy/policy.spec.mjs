@@ -46,6 +46,14 @@ describe('required review policy', () => {
     },
   );
 
+  it('rejects a passing native rate-limit check as review approval', () => {
+    const checkRuns = [check({ output: { title: 'Review rate limited' } })];
+    expect(evaluateReviewPolicy(snapshot({ checkRuns }))).toEqual({
+      state: 'pending',
+      description: expect.stringMatching(/review limit reached/),
+    });
+  });
+
   it('does not reuse a green check before a newer failed review', () => {
     const checkRuns = [check(), check({ id: 11, conclusion: 'failure' })];
     expect(evaluateReviewPolicy(snapshot({ checkRuns })).state).toBe('failure');

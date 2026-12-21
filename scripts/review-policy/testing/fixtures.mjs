@@ -41,6 +41,22 @@ export function botReview(overrides = {}) {
   };
 }
 
+export function rateLimitComment(sha = SHA, overrides = {}) {
+  return {
+    id: 42,
+    user: { type: 'Bot', login: CODERABBIT_LOGIN },
+    updated_at: '2026-01-01T00:01:00Z',
+    body: [
+      '<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->',
+      '> ## Review limit reached',
+      '> **Next included review available in 35 minutes.**',
+      `> Reviewing files that changed from the base of the PR and between ${OTHER_SHA} and ${sha}.`,
+      '<!-- end of auto-generated comment: rate limited by coderabbit.ai -->',
+    ].join('\n'),
+    ...overrides,
+  };
+}
+
 export function snapshot(overrides = {}) {
   return {
     pullRequest: pull(),

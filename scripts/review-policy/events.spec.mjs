@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { resolveReviewTarget } from './events.mjs';
 import { CODERABBIT_APP_ID } from './constants.mjs';
-import { REPOSITORY, SHA } from './testing/fixtures.mjs';
+import { REPOSITORY, SHA, rateLimitComment } from './testing/fixtures.mjs';
 
 const RELAY_RUN = {
   repository: { full_name: REPOSITORY },
@@ -111,6 +111,31 @@ describe('trusted review events', () => {
       await resolve('check_run', {
         check_run: { ...check_run, app: { id: 15368 } },
       }),
+    ).toBeNull();
+  });
+
+  it('refreshes a PR when CodeRabbit adds or removes a quota notice', async () => {
+    const issue = { number: 12, pull_request: {} };
+    const comment = rateLimitComment();
+    expect(await resolve('issue_comment', { issue, comment })).toEqual({
+      kind: 'pull',
+      number: 12,
+    });
+    expect(
+      await resolve('issue_comment', {
+        issue,
+        comment: { ...comment, body: 'Review updated' },
+        changes: { body: { from: comment.body } },
+      }),
+    ).toEqual({ kind: 'pull', number: 12 });
+    expect(
+      await resolve('issue_comment', {
+        issue,
+        comment: { ...comment, user: { type: 'User', login: 'someone' } },
+      }),
+    ).toBeNull();
+    expect(
+      await resolve('issue_comment', { issue: { number: 12 }, comment }),
     ).toBeNull();
   });
 

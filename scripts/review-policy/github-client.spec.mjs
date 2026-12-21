@@ -107,6 +107,22 @@ describe('GitHub review metadata client', () => {
     ]);
   });
 
+  it('links a review policy status to the official quota comment', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(Response.json({}));
+    const targetUrl = `https://github.com/${REPOSITORY}/pull/1#issuecomment-42`;
+    await client(fetchImpl).publish(SHA, {
+      state: 'pending',
+      description: 'CodeRabbit review limit reached.',
+      targetUrl,
+    });
+    expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+      context: 'review-policy',
+      state: 'pending',
+      description: 'CodeRabbit review limit reached.',
+      target_url: targetUrl,
+    });
+  });
+
   it('retries a transient response once without exposing response bodies', async () => {
     const fetchImpl = vi
       .fn()

@@ -3,6 +3,10 @@ import {
   RELAY_WORKFLOW_PATH,
   SHA_PATTERN,
 } from './constants.mjs';
+import {
+  hasRateLimitNotice,
+  isCodeRabbitComment,
+} from './rate-limit-feedback.mjs';
 
 function pullNumber(value) {
   if (!/^[1-9]\d*$/.test(String(value)))
@@ -26,6 +30,17 @@ export async function resolveReviewTarget({
       return { kind: 'pull', number: pullNumber(event.pull_request?.number) };
     case 'workflow_dispatch':
       return { kind: 'pull', number: pullNumber(event.inputs?.pull_request) };
+    case 'issue_comment':
+      if (
+        !event.issue?.pull_request ||
+        !isCodeRabbitComment(event.comment) ||
+        !(
+          hasRateLimitNotice(event.comment.body) ||
+          hasRateLimitNotice(event.changes?.body?.from)
+        )
+      )
+        return null;
+      return { kind: 'pull', number: pullNumber(event.issue.number) };
     case 'workflow_run': {
       const runId = pullNumber(event.workflow_run?.id);
       const run = await api.get(`/actions/runs/${runId}`);

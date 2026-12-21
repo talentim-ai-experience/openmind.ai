@@ -1,5 +1,6 @@
 import { SHA_PATTERN, TARGET_BRANCH } from './constants.mjs';
-import { evaluateReviewPolicy } from './policy.mjs';
+import { evaluateReviewPolicy, latestCodeRabbitCheck } from './policy.mjs';
+import { rateLimitFeedback } from './rate-limit-feedback.mjs';
 
 const VERIFYING = {
   state: 'pending',
@@ -62,9 +63,24 @@ export async function enforceReviewPolicy({ api, repository, target }) {
     const decisions = [];
     for (const pull of shared) {
       const reviews = await api.list(`/pulls/${pull.number}/reviews`);
-      decisions.push(
-        evaluateReviewPolicy({ pullRequest: pull, checkRuns, reviews }),
-      );
+      const decision = evaluateReviewPolicy({
+        pullRequest: pull,
+        checkRuns,
+        reviews,
+      });
+      const check = latestCodeRabbitCheck(checkRuns, sha);
+      if (
+        decision.state === 'pending' &&
+        !pull.draft &&
+        (!check || check.status === 'completed')
+      ) {
+        const comments = await api.list(`/issues/${pull.number}/comments`);
+        decisions.push(
+          rateLimitFeedback({ pull, repository, check, comments }) ?? decision,
+        );
+      } else {
+        decisions.push(decision);
+      }
     }
     // Commit statuses are shared by PRs with the same SHA: all must qualify.
     const blocked = decisions.find((decision) => decision.state !== 'success');

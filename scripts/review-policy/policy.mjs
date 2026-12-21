@@ -1,4 +1,8 @@
 import { CODERABBIT_APP_ID, CODERABBIT_LOGIN } from './constants.mjs';
+import {
+  RATE_LIMIT_CHECK_TITLE,
+  RATE_LIMIT_PENDING,
+} from './rate-limit-feedback.mjs';
 
 const PENDING_REVIEW = {
   state: 'pending',
@@ -16,10 +20,8 @@ function isCodeRabbit(review) {
   return review.user?.type === 'Bot' && review.user.login === CODERABBIT_LOGIN;
 }
 
-export function evaluateReviewPolicy({ pullRequest, checkRuns, reviews }) {
-  if (pullRequest.draft) return PENDING_REVIEW;
-  const sha = pullRequest.head.sha;
-  const check = latest(
+export function latestCodeRabbitCheck(checkRuns, sha) {
+  return latest(
     checkRuns.filter(
       (item) =>
         item.name === 'CodeRabbit' &&
@@ -27,12 +29,27 @@ export function evaluateReviewPolicy({ pullRequest, checkRuns, reviews }) {
         item.head_sha === sha,
     ),
   );
+}
+
+export function evaluateReviewPolicy({ pullRequest, checkRuns, reviews }) {
+  if (pullRequest.draft) return PENDING_REVIEW;
+  const sha = pullRequest.head.sha;
+  const check = latestCodeRabbitCheck(checkRuns, sha);
   if (!check || check.status !== 'completed') return PENDING_REVIEW;
+  if (check.output?.title === RATE_LIMIT_CHECK_TITLE) return RATE_LIMIT_PENDING;
   switch (check.conclusion) {
     case 'success':
       break;
     case 'skipped':
     case 'neutral':
+      if (
+        check.output?.title ===
+        'Review skipped: incremental reviews are disabled'
+      )
+        return {
+          state: 'pending',
+          description: 'CodeRabbit skipped incremental review of this commit.',
+        };
       return PENDING_REVIEW;
     default:
       return {

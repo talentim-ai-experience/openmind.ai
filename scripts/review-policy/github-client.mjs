@@ -79,14 +79,13 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
 
   function publishStatus(sha, context, decision) {
     if (!SHA_PATTERN.test(sha)) throw new Error('Invalid commit reference.');
-    return request(`/statuses/${sha}`, {
-      method: 'POST',
-      body: {
-        context,
-        state: decision.state,
-        description: decision.description,
-      },
-    });
+    const body = {
+      context,
+      state: decision.state,
+      description: decision.description,
+    };
+    if (decision.targetUrl) body.target_url = decision.targetUrl;
+    return request(`/statuses/${sha}`, { method: 'POST', body });
   }
 
   function publish(sha, decision) {
