@@ -10,6 +10,8 @@ We believe that no one should have to think alone.
 
 ## Available today
 
+The next planned milestone lets you combine catalog experts and your own AI participants in one conversation. A single model will generate distinct, attributed perspectives. See [the conversation roadmap](ARCHITECTURE.md#planned-expert-conversations).
+
 The current application provides account registration, secure sign-in, and text conversations with a single AI assistant. Conversations are ephemeral. Refreshing or leaving the application clears the chat while your authentication session remains active.
 
 ## Run locally

@@ -1,3 +1,4 @@
+import { checkChatPrivacy } from './check-chat-privacy.mjs';
 import { readdir, readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 const ROOTS = [
@@ -23,20 +24,7 @@ for (const root of ROOTS)
   for (const path of await files(`${root}/src`)) {
     if (!/\.(tsx?|mjs)$/.test(path) || /\.(spec|test)\./.test(path)) continue;
     const text = await readFile(path, 'utf8');
-    assert(
-      !/\b(localStorage|sessionStorage|indexedDB)\b/.test(text),
-      `${path}: browser persistence is forbidden`,
-    );
-    assert(
-      !/@Entity[\s\S]*\b(conversations|messages|boards)\b/.test(text),
-      `${path}: persisted chat domain is forbidden`,
-    );
-    assert(
-      !/console\.(log|warn|error)\([^)]*\b(messages|prompt|input|output|error)\b/.test(
-        text,
-      ),
-      `${path}: unsafe diagnostic output`,
-    );
+    checkChatPrivacy(path, text);
     if (path.includes('/features/'))
       assert(
         !/from ['"][^'"]*components\/ui\//.test(text),

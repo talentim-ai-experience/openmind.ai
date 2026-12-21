@@ -2,7 +2,7 @@
 
 OpenMind is an independent, production application intended for public open-source collaboration. Treat every source file, test, comment, configuration and document as publicly reviewable. Read ARCHITECTURE.md before changing service boundaries.
 
-OpenMind's vision is to let anyone build a personalized team of AI experts, explore different perspectives, challenge assumptions and make better decisions through collaborative conversations. Its mission is to make collective intelligence accessible regardless of financial resources, professional network or background. **Never think alone.** Implement explicitly scoped capabilities; expanding toward this vision requires updating the architecture and privacy contracts.
+OpenMind's vision is to let anyone build a personalized team of AI experts, explore different perspectives, challenge assumptions and make better decisions through collaborative conversations. Its mission is to make collective intelligence accessible regardless of financial resources, professional network or background. **Never think alone.** Implement the milestones in ARCHITECTURE.md through small, usable changes. Verify current capabilities in source before assuming any milestone is available.
 
 - Write maintainable production code with clear public documentation. Never include private project names, customer data, internal identifiers, credentials, migration history from another product or development-conversation notes.
 - Describe the product vision and available functionality clearly. Distinguish planned capabilities from shipped behavior, and avoid temporary-version labels, internal implementation history, placeholder features or unsupported readiness claims.
@@ -12,8 +12,10 @@ OpenMind's vision is to let anyone build a personalized team of AI experts, expl
 ## Product contract
 
 - Preserve NestJS, Nx, TypeORM/PostgreSQL, React/Vite, React Query, React Hook Form and shared/system primitives.
-- Keep exactly four backend services: bff-service, auth-service, main-api, agent-service. Keep orchestration inside orchestrator-sdk; never add a service for it.
-- Keep chat content only in current React memory and transient request processing. Never persist it in browser storage, databases, caches, analytics, logs or tracing. No conversation entities, IDs, voice, streaming, tools, multi-agent features or placeholders.
+- Use the existing bff-service, auth-service, main-api and agent-service. Keep provider adapters inside orchestrator-sdk. One underlying agent generates all participant replies in a single structured completion per turn, subject to bounded transport retries. Never provision a model, service or separate agent per participant.
+- Prioritize the expert group experience. Before the first question let users combine catalog experts and personal AI participants. Give each a stable identity and a distinct perspective. Preserve speaker attribution through follow-ups and direct questions. Describe these as AI perspectives from one model. No claims of independent verification.
+- Keep chat and personal participant content transient until the server-side history milestone ships with all privacy controls below and in ARCHITECTURE.md. No browser persistence, diagnostic content, traces, analytics or shared caches. In-memory participant and turn identifiers are allowed. Do not add voice, streaming, external tools, fake interactions or unused scaffolding.
+- A history change must ship access-controlled save, reopen and deletion together with retention, export, encryption and negative authorization tests. Change the transient-storage CI guard only in that integrated change. Preserve browser and telemetry protections. Never publish a schema whose first consumer is deferred.
 - Keep development and production resources isolated. Never use another product’s credentials, databases, infrastructure or state.
 - Never publish, deploy, apply Terraform or change the existing LICENSE without explicit authorization.
 - Start substantial work with a concise plan. Verify the final tree with appropriate tests, lint, typecheck and builds; fix root causes and do not hide failures.
