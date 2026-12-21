@@ -25,6 +25,26 @@ describe('expert conversation privacy boundaries', () => {
     ).toThrow('history controls');
   });
   it.each([
+    '@Entity() class Message {}',
+    "@Entity({ name: 'notes' }) class Conversation {}",
+    '@Entity("chat_messages") class Record {}',
+    "@orm.Entity({ 'name': 'participants' }) class Entry {}",
+    '@Entity() export class ChatMessageEntity {}',
+    '@Entity() class Notes {} @Entity() class Board {}',
+  ])('checks the decorated class and its table in %s', (source) => {
+    expect(() => checkChatPrivacy('entity.ts', source)).toThrow(
+      'history controls',
+    );
+  });
+  it.each([
+    '@Entity() class Note { board!: string } // message',
+    "@Entity({ name: 'notes' }) class Note {} class Message {}",
+    "// @Entity('messages') class Message {}",
+    "@Entity({ schema: 'messages', name: 'notes' }) class Note {}",
+  ])('ignores unrelated members and declarations in %s', (source) => {
+    expect(() => checkChatPrivacy('entity.ts', source)).not.toThrow();
+  });
+  it.each([
     'console.info(replies)',
     'console.log(participants)',
     'console.warn(content)',
