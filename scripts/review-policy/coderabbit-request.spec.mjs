@@ -43,6 +43,7 @@ function fixture({
   labels = [],
   rules = RULES,
   reviews = [],
+  startReview = true,
 } = {}) {
   const target = pull({ draft, labels, merge_commit_sha: null });
   const runs = new Map([
@@ -50,6 +51,7 @@ function fixture({
   ]);
   const statuses = new Map();
   const comments = [];
+  const wait = vi.fn(async () => {});
   const api = {
     get: vi.fn(async (path) => {
       switch (path) {
@@ -90,6 +92,16 @@ function fixture({
     }),
     addLabel: vi.fn(async () => {
       target.labels = [LABEL];
+      if (startReview) {
+        runs.get(target.head.sha).push(
+          check({
+            id: 20,
+            head_sha: target.head.sha,
+            status: 'in_progress',
+            conclusion: null,
+          }),
+        );
+      }
       return target.labels;
     }),
     publishStatus: vi.fn(async (sha, context, decision) => {
@@ -106,8 +118,14 @@ function fixture({
     target,
     runs,
     statuses,
+    wait,
     reconcile: () =>
-      requestCoderabbitAfterCi({ api, repository: REPOSITORY, number: 1 }),
+      requestCoderabbitAfterCi({
+        api,
+        repository: REPOSITORY,
+        number: 1,
+        wait,
+      }),
   };
 }
 
@@ -272,9 +290,12 @@ describe('requesting a CodeRabbit review after CI', () => {
     expect(await reconcile()).toBe('requested');
   });
 
-  it('requests once per head, resets the label on a push, and waits for its CI', async () => {
-    const { api, target, runs, reconcile } = fixture();
+  it('requests one incremental review after CI on the next head and releases the label before the next push', async () => {
+    const reviews = [];
+    const { api, target, runs, reconcile } = fixture({ reviews });
     expect(await reconcile()).toBe('requested');
+    expect(target.labels).toEqual([]);
+    reviews.push(botReview({ state: 'CHANGES_REQUESTED' }));
     expect(await reconcile()).toBe('already-requested');
     expect(api.addLabel).toHaveBeenCalledTimes(1);
     target.head = { sha: OTHER_SHA };
@@ -285,7 +306,72 @@ describe('requesting a CodeRabbit review after CI', () => {
       ciRun(TALENTIM_CHECK, TALENTIM_APP, { head_sha: OTHER_SHA }),
     ]);
     expect(await reconcile()).toBe('requested');
+    expect(target.labels).toEqual([]);
+    expect(await reconcile()).toBe('already-requested');
     expect(api.addLabel).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for a fresh official check on the requested head before removing the label', async () => {
+    const { target, runs, wait, reconcile } = fixture({ startReview: false });
+    runs.get(SHA).push(check({ conclusion: 'skipped' }));
+    wait
+      .mockImplementationOnce(async () => {
+        runs
+          .get(SHA)
+          .push(
+            check({ id: 15, conclusion: 'skipped' }),
+            check({ id: 18, head_sha: OTHER_SHA }),
+            check({ id: 22, app: { id: ACTIONS_APP } }),
+          );
+      })
+      .mockImplementationOnce(async () => {
+        expect(target.labels).toEqual([LABEL]);
+        runs.get(SHA).push(check({ id: 19 }));
+      });
+    expect(await reconcile()).toBe('requested');
+    expect(wait).toHaveBeenCalledTimes(2);
+    expect(target.labels).toEqual([]);
+  });
+
+  it('expires the label on timeout without repeating an unconfirmed dispatch', async () => {
+    const { target, api, reconcile } = fixture({ startReview: false });
+    expect(await reconcile()).toBe('start-unconfirmed');
+    expect(target.labels).toEqual([]);
+    expect(await reconcile()).toBe('already-requested');
+    expect(api.addLabel).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes the label even when observing the check fails', async () => {
+    const { target, wait, reconcile } = fixture();
+    wait.mockRejectedValueOnce(new Error('interrupted'));
+    await expect(reconcile()).rejects.toThrow('interrupted');
+    expect(target.labels).toEqual([]);
+  });
+
+  it('cleans up when the head changes while waiting for the check', async () => {
+    const { target, wait, reconcile } = fixture();
+    wait.mockImplementationOnce(async () => {
+      target.head = { sha: OTHER_SHA };
+    });
+    expect(await reconcile()).toBe('head-changed');
+    expect(target.labels).toEqual([]);
+    expect(await reconcile()).toBe('waiting-for-ci');
+  });
+
+  it('does not duplicate a review already in progress', async () => {
+    const { api, runs, reconcile } = fixture();
+    runs.get(SHA).push(check({ status: 'in_progress', conclusion: null }));
+    expect(await reconcile()).toBe('already-running');
+    expect(api.addLabel).not.toHaveBeenCalled();
+  });
+
+  it('cleans a previously recorded label without requesting another review', async () => {
+    const { api, target, reconcile } = fixture();
+    expect(await reconcile()).toBe('requested');
+    target.labels = [LABEL];
+    expect(await reconcile()).toBe('already-requested');
+    expect(target.labels).toEqual([]);
+    expect(api.addLabel).toHaveBeenCalledTimes(1);
   });
 
   it('recovers a completed label write without requesting a duplicate review', async () => {

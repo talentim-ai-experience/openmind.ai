@@ -32,6 +32,10 @@ try {
         repository,
         number: process.env['PULL_REQUEST'],
       });
+      if (outcome === 'start-unconfirmed')
+        console.warn(
+          '::warning::start-unconfirmed - CodeRabbit did not confirm a new review in time. Check the PR before requesting a manual review.',
+        );
       console.log(`CodeRabbit request: ${outcome}`);
       break;
     }

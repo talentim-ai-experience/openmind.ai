@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { latestCodeRabbitCheck } from './policy.mjs';
 import {
   ciReadyForReview,
   isTargetPull,
@@ -11,6 +13,7 @@ const REVIEW_LABEL = {
   color: '0e8a16',
   description: 'Required CI passed and CodeRabbit review was requested.',
 };
+const CHECK_DELAYS_MS = [2000, 4000, 8000, 12000, 15000];
 const MINIMUM_STARS = 10;
 const REQUEST_COMMENT = /^<!-- coderabbit-request:([a-f0-9]{40}) -->\n/;
 const REQUESTING = {
@@ -19,7 +22,8 @@ const REQUESTING = {
 };
 const REQUESTED = {
   state: 'success',
-  description: 'CodeRabbit review was requested. Review approval is separate.',
+  description:
+    'Review label sent. Check CodeRabbit for scan and approval status.',
 };
 
 function hasReviewLabel(pull) {
@@ -50,7 +54,30 @@ async function readRuns(api, sha) {
   return runs.filter((run) => run.head_sha === sha);
 }
 
-export async function requestCoderabbitAfterCi({ api, repository, number }) {
+function reviewStarted(check) {
+  return (
+    check != null &&
+    (check.status === 'in_progress' ||
+      (check.status === 'completed' && check.conclusion === 'success'))
+  );
+}
+
+async function waitForReview({ api, path, sha, previousId, isCurrent, wait }) {
+  for (const ms of CHECK_DELAYS_MS) {
+    await wait(ms);
+    if (!isCurrent(await api.get(path))) return 'head-changed';
+    const check = latestCodeRabbitCheck(await readRuns(api, sha), sha);
+    if (reviewStarted(check) && check.id > previousId) return 'requested';
+  }
+  return 'start-unconfirmed';
+}
+
+export async function requestCoderabbitAfterCi({
+  api,
+  repository,
+  number,
+  wait = delay,
+}) {
   const pullNumber = parsePullNumber(number);
   const path = `/pulls/${pullNumber}`;
   const pull = await api.get(path);
@@ -58,7 +85,6 @@ export async function requestCoderabbitAfterCi({ api, repository, number }) {
   const { sha } = pull.head;
   const mergeSha = pull.merge_commit_sha;
   const labelPresent = hasReviewLabel(pull);
-  if (pull.draft && !labelPresent) return 'draft';
 
   const statusContext = `coderabbit-request/pr-${pullNumber}`;
   const statuses = await api.list(`/commits/${sha}/statuses`);
@@ -79,10 +105,18 @@ export async function requestCoderabbitAfterCi({ api, repository, number }) {
         if (labelHead === sha) requestState = 'success';
       }
     }
-    if (pull.draft || requestComment?.sha !== sha || requestState !== 'success')
-      await api.removeLabel(pullNumber, REVIEW_LABEL.name);
+    // A previous job may have stopped after dispatching the label event.
+    await api.removeLabel(pullNumber, REVIEW_LABEL.name);
   }
 
+  // A status write can fail after the label triggered a real review.
+  if (
+    requestState === 'pending' &&
+    reviewStarted(latestCodeRabbitCheck(await readRuns(api, sha), sha))
+  ) {
+    await api.publishStatus(sha, statusContext, REQUESTED);
+    requestState = 'success';
+  }
   if (pull.draft) return 'draft';
   if (requestState === 'success') return 'already-requested';
 
@@ -109,6 +143,8 @@ export async function requestCoderabbitAfterCi({ api, repository, number }) {
   )
     return 'waiting-for-ci';
 
+  const previousCheck = latestCodeRabbitCheck(headRuns, sha);
+  if (previousCheck?.status === 'in_progress') return 'already-running';
   const reviews = await api.list(`${path}/reviews`);
   if (
     reviews.some(
@@ -144,16 +180,23 @@ export async function requestCoderabbitAfterCi({ api, repository, number }) {
     await api.writePullComment(pullNumber, requestComment?.id, commentBody);
   }
   if (!isCurrent(await api.get(path))) return 'head-changed';
-  const labels = await api.addLabel(pullNumber, REVIEW_LABEL.name);
-  if (!labels.some((label) => label.name === REVIEW_LABEL.name))
-    throw new Error('GitHub did not apply the review label.');
-
-  // Keep the label available for recovery if recording the write fails.
-  await api.publishStatus(sha, statusContext, REQUESTED);
-  // GitHub labels target the PR. A push can race the label webhook.
-  if (!isCurrent(await api.get(path))) {
+  // Labels belong to the PR. Leave the opt-in active only until CodeRabbit
+  // picks it up, so a subsequent push normally starts without review-ready.
+  try {
+    const labels = await api.addLabel(pullNumber, REVIEW_LABEL.name);
+    if (!labels.some((label) => label.name === REVIEW_LABEL.name))
+      throw new Error('GitHub did not apply the review label.');
+    await api.publishStatus(sha, statusContext, REQUESTED);
+    if (!isCurrent(await api.get(path))) return 'head-changed';
+    return await waitForReview({
+      api,
+      path,
+      sha,
+      previousId: previousCheck?.id ?? 0,
+      isCurrent,
+      wait,
+    });
+  } finally {
     await api.removeLabel(pullNumber, REVIEW_LABEL.name);
-    return 'head-changed';
   }
-  return 'requested';
 }
