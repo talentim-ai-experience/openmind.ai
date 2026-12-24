@@ -54,3 +54,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/review-policy/run.mjs
+
+  resolve-bot-threads:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Resolve unattended CodeRabbit threads after merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          MERGED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/review-policy/run-thread-cleanup.mjs
