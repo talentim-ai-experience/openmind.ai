@@ -1,6 +1,9 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { resolveCoderabbitPulls } from './coderabbit-readiness.mjs';
-import { requestCoderabbitAfterCi } from './coderabbit-request.mjs';
+import {
+  REQUEST_FAILURES,
+  requestCoderabbitAfterCi,
+} from './coderabbit-request.mjs';
 import { createGitHubClient } from './github-client.mjs';
 
 try {
@@ -31,11 +34,12 @@ try {
         api,
         repository,
         number: process.env['PULL_REQUEST'],
+        manual: process.env['GITHUB_EVENT_NAME'] === 'workflow_dispatch',
       });
-      if (outcome === 'start-unconfirmed')
-        console.warn(
-          '::warning::start-unconfirmed - CodeRabbit did not confirm a new review in time. Check the PR before requesting a manual review.',
-        );
+      if (REQUEST_FAILURES[outcome]) {
+        console.error(`::error::${outcome} - ${REQUEST_FAILURES[outcome]}`);
+        process.exitCode = 1;
+      }
       console.log(`CodeRabbit request: ${outcome}`);
       break;
     }

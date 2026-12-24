@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       pull_request:
-        description: Pull request number to recheck for CodeRabbit readiness
+        description: PR number to retry after CI if no CodeRabbit scan is active or complete
         required: true
         type: number
 permissions: {}
@@ -59,7 +59,8 @@ jobs:
       group: coderabbit-request-pr-${{ matrix.pull_request }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Three two-minute observation windows, retry delays and API calls.
+    timeout-minutes: 12
     permissions:
       contents: read
       checks: read
