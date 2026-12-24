@@ -159,3 +159,32 @@ describe('GitHub review metadata client', () => {
     );
   });
 });
+
+describe('review thread metadata', () => {
+  it('sends GraphQL variables to GitHub and rejects partial data without replaying the request', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ data: {}, errors: [{ message: 'private' }] }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 502 }));
+    const api = client(fetchImpl);
+    const query = 'query Thread($id: ID!) { node(id: $id) { id } }';
+    const variables = { id: 'thread' };
+    await expect(api.graphql(query, variables)).rejects.toThrow(
+      'GitHub thread metadata is unavailable.',
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://api.github.com/graphql',
+      expect.objectContaining({
+        method: 'POST',
+        redirect: 'error',
+        body: JSON.stringify({ query, variables }),
+      }),
+    );
+    await expect(api.graphql(query, variables)).rejects.toThrow(
+      'GitHub metadata request failed.',
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});

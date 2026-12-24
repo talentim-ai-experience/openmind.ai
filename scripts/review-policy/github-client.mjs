@@ -13,16 +13,20 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
     throw new Error('GitHub review-policy credentials are unavailable.');
   const prefix = `/repos/${repository}`;
 
-  async function request(
-    path,
-    { method = 'GET', body, allowMissing = false } = {},
-  ) {
+  async function request(path, options) {
     const url = new URL(`${API_ORIGIN}${prefix}${path}`);
     if (
       (path !== '' && !path.startsWith('/')) ||
       (url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`))
     )
       throw new Error('Invalid metadata path.');
+    return send(url, options);
+  }
+
+  async function send(
+    url,
+    { method = 'GET', body, allowMissing = false, retry = true } = {},
+  ) {
     for (let attempt = 0; attempt < 2; attempt++) {
       let response;
       try {
@@ -39,13 +43,13 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
           signal: AbortSignal.timeout(15000),
         });
       } catch {
-        if (attempt === 0) {
+        if (retry && attempt === 0) {
           await delay(250);
           continue;
         }
         throw new Error('GitHub metadata request failed.');
       }
-      if (response.status >= 500 && attempt === 0) {
+      if (retry && response.status >= 500 && attempt === 0) {
         await delay(250);
         continue;
       }
@@ -59,6 +63,18 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
       }
     }
     throw new Error('GitHub metadata request failed.');
+  }
+
+  async function graphql(query, variables) {
+    const result = await send(new URL('/graphql', API_ORIGIN), {
+      method: 'POST',
+      body: { query, variables },
+      // Never replay a resolution without checking the thread again.
+      retry: false,
+    });
+    if (!result?.data || result.errors?.length)
+      throw new Error('GitHub thread metadata is unavailable.');
+    return result.data;
   }
 
   async function list(path, key) {
@@ -134,6 +150,7 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
 
   return {
     get: request,
+    graphql,
     list,
     publish,
     publishStatus,

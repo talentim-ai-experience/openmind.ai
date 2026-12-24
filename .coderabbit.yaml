@@ -18,7 +18,8 @@ reviews:
     enabled: true
     allow_author_approval: false
     approve_on_skipped_review: false
-    max_merge_risk: critical
+    min_blocking_severity: major
+    max_merge_risk: moderate
   high_level_summary: true
   high_level_summary_in_walkthrough: true
   high_level_summary_instructions: >-
@@ -79,13 +80,13 @@ reviews:
         Compare implementation with the original linked GitHub issue's requirements,
         acceptance criteria, constraints, expected behavior, and scope. Flag a
         missing issue link or inaccessible context instead of inventing requirements.
-        Label meaningful findings Critical, Required improvement, or Optional
-        recommendation; explain the issue, why it matters, the principle, and
-        actionable guidance. Ground findings in changed code with useful inline
-        comments; avoid duplicate comments and unrelated refactors. Encourage
-        understanding and human verification. Request changes for actionable
-        findings and approve only after the current commit is reviewed and the
-        findings are addressed. Never modify code, commit, or merge pull requests.
+        Explain the impact of each finding and suggest a concrete fix. Ground
+        findings in changed code and avoid duplicate comments and unrelated
+        refactors. Request changes for Major and Critical findings. Keep Minor
+        and Trivial findings advisory. Encourage human verification. Approve
+        only when the current commit has been reviewed, blocking findings
+        are resolved and merge risk is Moderate or lower. Never modify code,
+        commit, or merge pull requests.
     - path: 'web/**'
       instructions: >-
         Apply AGENTS.md's frontend ownership, system/UI layering, Storybook,

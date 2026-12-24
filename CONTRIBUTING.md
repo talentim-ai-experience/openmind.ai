@@ -23,7 +23,7 @@ Never submit `.env.local`, state files, plan files, caches, credentials, paid-pr
 7. Understand and address meaningful findings. Feedback should explain the issue, impact, engineering principle, and a practical solution, distinguishing critical issues, required improvements, and optional recommendations. Ask for clarification or explain a disagreement with evidence; do not blindly apply generated fixes.
 8. Push improvements and rerun the affected checks.
 9. Wait for CI and a new review after pushing fixes. A maintainer can request another review when manual triggering is required. If CodeRabbit requested changes and the commit has not changed, request a full review after addressing or discussing the finding. Closing its threads alone does not satisfy the review gate.
-10. Wait for CodeRabbit to approve the latest reviewed commit, resolve every review conversation, and confirm all required CI checks plus `CodeRabbit` and `review-policy` pass.
+10. Wait for CodeRabbit to approve the latest reviewed commit and confirm all required CI checks plus `CodeRabbit` and `review-policy` pass. Open conversations do not independently block merging after approval.
 11. A contributor with merge permission may merge the PR once these requirements pass. A separate human approval is not required by this policy.
 
 ```text
@@ -32,7 +32,7 @@ Never submit `.env.local`, state files, plan files, caches, credentials, paid-pr
 
 Under CodeRabbit's current [Open Source policy](https://docs.coderabbit.ai/management/plans#rate-limits), public repositories with fewer than 10 GitHub stars require manual review triggering, including after additional pushes. When OSS policy permits automated reviews, GitHub Actions adds `review-ready` after required CI passes to request a review for the current commit. Drafts are excluded, and the upstream workflow supports external-fork PRs targeting `main`. Reviews are subject to OSS rate and file limits; wait for the allowance to refill rather than enabling usage billing.
 
-CodeRabbit complements existing CI and contributor review. Its issue assessment is reported in warning mode, while actionable findings require resolution before CodeRabbit approves. The merge policy requires its approval on the latest reviewed commit and all review conversations resolved. A green native CodeRabbit check alone is insufficient: the separate `review-policy` status verifies the recorded review. Contributors remain responsible for understanding and validating changes; AI approval does not establish that every requirement is satisfied. CodeRabbit may approve a review but must not modify code or merge PRs. See [merge protection](docs/MERGE_PROTECTION.md) for activation, limits, and recovery steps.
+CodeRabbit complements existing CI and contributor review. The linked issue assessment is a warning. Major and Critical findings block automatic approval. Minor and Trivial findings are advisory. CodeRabbit also requires a current merge risk assessment of Moderate or lower. The separate `review-policy` status verifies the recorded approval on the latest reviewed commit alongside a successful CodeRabbit check. Contributors remain responsible for understanding and validating changes; AI approval does not establish that every requirement is satisfied. CodeRabbit may approve a review but must not modify code or merge PRs. See [merge protection](docs/MERGE_PROTECTION.md) for activation, limits, and recovery steps.
 
 Run the required checks from the repository root (see the README for local PostgreSQL and browser prerequisites):
 

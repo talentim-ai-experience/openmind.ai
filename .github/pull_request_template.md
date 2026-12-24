@@ -40,4 +40,4 @@ synthetic data. Otherwise mark this section “Not applicable”. -->
 - [ ] I preserved chat privacy and included no secrets, personal data, or generated artifacts.
 - [ ] I updated relevant tests, documentation, migrations, and control evidence.
 - [ ] I understand the meaningful AI findings and addressed them or explained disagreements.
-- [ ] CodeRabbit approved the latest reviewed commit, all review conversations are resolved, and all required CI/review checks pass.
+- [ ] CodeRabbit approved the latest reviewed commit and all required CI and review checks pass.

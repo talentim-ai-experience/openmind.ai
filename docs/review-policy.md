@@ -38,6 +38,26 @@ pull request could reuse. Both initial pending-write failures and metadata looku
 errors attempt to publish an unavailable result for the validated commit.
 Targets outside this repository or the protected branch do not publish statuses.
 
+## After merge
+
+The optional `resolve-bot-threads` job starts only on a merged
+`pull_request_target` close event against `main`. It is independent of
+`enforce` and cannot publish commit statuses. Its job token has read access
+to contents and checks and write access to pull requests for GitHub's
+`resolveReviewThread` mutation. It runs trusted code from `main`, verifies
+the live merge and rechecks the official review and approval for the merged
+head. Keep this job out of required checks.
+
+The job reads thread metadata without comment bodies. It marks an open
+CodeRabbit thread resolved only if every visible participant is a bot and
+all comments predate or coincide with the merge. It skips incomplete
+participant lists, including threads with over 100 comments. GitHub does
+not offer a conditional resolution based on the reply count. The job checks
+the thread again immediately before writing and never retries a mutation
+automatically. A reply can still race the final write. A maintainer can
+reopen a discussion if needed. Job errors leave the merge and approval
+decision unchanged.
+
 ## Verification and ownership
 
 Repository maintainers own the workflow execution policy and branch protections.
