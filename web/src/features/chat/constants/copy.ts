@@ -10,6 +10,11 @@ export const CHAT_COPY = {
   error: 'Your message couldn’t be sent. You can try again.',
   retry: 'Try again',
   clear: 'Clear chat',
+  clearConfirmationTitle: 'Clear conversation?',
+  clearConfirmationDescription:
+    'Are you sure you want to clear this conversation? This action cannot be undone.',
+  confirm: 'Confirm',
+  cancel: 'Cancel',
   privacy: 'Only here, only now. This chat clears when you leave or refresh.',
   note: 'AI can make mistakes. You make the decisions.',
   limit:

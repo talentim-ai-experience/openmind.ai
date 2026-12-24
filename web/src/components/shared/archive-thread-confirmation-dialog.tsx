@@ -25,7 +25,7 @@ export function ArchiveThreadConfirmationDialog({
       aria-describedby="archive-dialog-description"
       onCancel={(event) => {
         event.preventDefault();
-        if (!isSubmitting) onCancel();
+        onCancel();
       }}
       className="m-auto w-[min(90vw,28rem)] rounded-2xl border border-[var(--line,#e7e5eb)] bg-[var(--surface,#fcfcfd)] p-6 text-[var(--ink,#29272f)] shadow-xl backdrop:bg-black/50"
     >
@@ -37,12 +37,7 @@ export function ArchiveThreadConfirmationDialog({
         <bdi>{threadTitle?.trim() || COPY.fallbackTitle}</bdi>
       </p>
       <div className="mt-6 flex flex-wrap justify-end gap-3">
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={isSubmitting}
-          onClick={onCancel}
-        >
+        <Button type="button" variant="ghost" onClick={onCancel}>
           {COPY.cancel}
         </Button>
         <Button type="button" disabled={isSubmitting} onClick={onConfirm}>

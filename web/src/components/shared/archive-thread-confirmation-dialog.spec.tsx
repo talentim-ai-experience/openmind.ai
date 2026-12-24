@@ -139,7 +139,7 @@ describe('ArchiveThreadConfirmationDialog', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('blocks actions and Escape while submitting', () => {
+  it('keeps Cancel available while submitting and blocks confirmation', () => {
     render(
       <ArchiveThreadConfirmationDialog
         isOpen
@@ -148,21 +148,25 @@ describe('ArchiveThreadConfirmationDialog', () => {
         onConfirm={onConfirm}
       />,
     );
+
     const cancel = screen.getByRole('button', {
       name: 'Cancel',
     }) as HTMLButtonElement;
     const confirm = screen.getByRole('button', {
       name: 'Archive',
     }) as HTMLButtonElement;
-    expect(cancel.disabled).toBe(true);
+
+    expect(cancel.disabled).toBe(false);
     expect(confirm.disabled).toBe(true);
+
     fireEvent.click(cancel);
     fireEvent.click(confirm);
     fireEvent(
       screen.getByRole('dialog'),
       new Event('cancel', { cancelable: true }),
     );
-    expect(onCancel).not.toHaveBeenCalled();
+
+    expect(onCancel).toHaveBeenCalledTimes(2);
     expect(onConfirm).not.toHaveBeenCalled();
   });
 });
