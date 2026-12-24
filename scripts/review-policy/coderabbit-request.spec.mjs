@@ -3,6 +3,7 @@ import { resolveCoderabbitPulls } from './coderabbit-readiness.mjs';
 import { requestCoderabbitAfterCi } from './coderabbit-request.mjs';
 import {
   botReview,
+  rateLimitComment,
   check,
   OTHER_SHA,
   pull,
@@ -69,7 +70,7 @@ function fixture({
       if (path === '/pulls/1/reviews') return reviews;
       if (path === '/issues/1/comments') return comments;
       const [, sha, name] =
-        /^\/commits\/([a-f0-9]{40})\/(statuses|check-runs\?filter=all)$/.exec(
+        /^\/commits\/([a-f0-9]{40})\/(statuses|check-runs\?(?:check_name=CodeRabbit&)?filter=all)$/.exec(
           path,
         );
       return (name === 'statuses' ? statuses : runs).get(sha) ?? [];
@@ -119,11 +120,13 @@ function fixture({
     runs,
     statuses,
     wait,
-    reconcile: () =>
+    comments,
+    reconcile: (manual = false) =>
       requestCoderabbitAfterCi({
         api,
         repository: REPOSITORY,
         number: 1,
+        manual,
         wait,
       }),
   };
@@ -333,12 +336,220 @@ describe('requesting a CodeRabbit review after CI', () => {
     expect(target.labels).toEqual([]);
   });
 
-  it('expires the label on timeout without repeating an unconfirmed dispatch', async () => {
-    const { target, api, reconcile } = fixture({ startReview: false });
-    expect(await reconcile()).toBe('start-unconfirmed');
-    expect(target.labels).toEqual([]);
-    expect(await reconcile()).toBe('already-requested');
+  it('keeps the request pending until a delayed official scan starts', async () => {
+    const { api, target, runs, wait, statuses, reconcile } = fixture({
+      startReview: false,
+    });
+    let elapsed = 0;
+    wait.mockImplementation(async (ms) => {
+      expect(target.labels).toEqual([LABEL]);
+      expect(statuses.get(SHA)[0].state).toBe('pending');
+      elapsed += ms;
+      if (elapsed >= 90000) runs.get(SHA).push(check());
+    });
+    expect(await reconcile()).toBe('requested');
+    expect(statuses.get(SHA)[0].state).toBe('success');
     expect(api.addLabel).toHaveBeenCalledTimes(1);
+    expect(target.labels).toEqual([]);
+  });
+
+  it('bounds retries across CI events, cleans up every attempt and exposes failure', async () => {
+    const { target, api, wait, statuses, reconcile } = fixture({
+      startReview: false,
+    });
+    const windows = [0, 0, 0];
+    const delays = [];
+    wait.mockImplementation(async (ms) => {
+      if (target.labels.length)
+        windows[api.addLabel.mock.calls.length - 1] += ms;
+      else delays.push(ms);
+    });
+    expect(await reconcile()).toBe('start-unconfirmed');
+    expect(windows).toEqual([120000, 120000, 120000]);
+    expect(delays).toEqual([15000, 30000]);
+    expect(target.labels).toEqual([]);
+    expect(statuses.get(SHA).map((status) => status.state)).toEqual([
+      'failure',
+      'pending',
+      'pending',
+      'pending',
+    ]);
+    expect(await reconcile()).toBe('retry-exhausted');
+    expect(api.addLabel).toHaveBeenCalledTimes(3);
+    expect(api.removeLabel).toHaveBeenCalledTimes(3);
+    expect(api.writePullComment).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a skipped label trigger and stops after the next scan starts', async () => {
+    const { api, runs, target, wait, reconcile } = fixture({
+      startReview: false,
+    });
+    runs.get(SHA).push(check({ conclusion: 'skipped' }));
+    wait.mockImplementation(async () => {
+      if (target.labels.length && api.addLabel.mock.calls.length === 2)
+        runs
+          .get(SHA)
+          .push(check({ id: 30, status: 'in_progress', conclusion: null }));
+    });
+    expect(await reconcile()).toBe('requested');
+    expect(api.addLabel).toHaveBeenCalledTimes(2);
+    expect(target.labels).toEqual([]);
+  });
+
+  it.each(['success', 'failure'])(
+    'allows manual recovery from a recorded %s without duplicating a scan',
+    async (state) => {
+      const { api, statuses, runs, reconcile } = fixture();
+      statuses.set(SHA, [{ context: 'coderabbit-request/pr-1', state }]);
+      runs.get(SHA).push(check({ conclusion: 'skipped' }));
+      await reconcile();
+      expect(api.addLabel).not.toHaveBeenCalled();
+      expect(await reconcile(true)).toBe('requested');
+      expect(await reconcile(true)).toBe('already-requested');
+      expect(api.addLabel).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('does not bypass required CI on manual recovery', async () => {
+    const { api, statuses, runs, reconcile } = fixture();
+    statuses.set(SHA, [
+      { context: 'coderabbit-request/pr-1', state: 'failure' },
+    ]);
+    runs
+      .get(SHA)
+      .push(ciRun('build', ACTIONS_APP, { id: 11, conclusion: 'failure' }));
+    expect(await reconcile(true)).toBe('waiting-for-ci');
+    expect(api.addLabel).not.toHaveBeenCalled();
+  });
+
+  it('catches a scan starting while the request is being recorded', async () => {
+    const { api, runs, reconcile, statuses } = fixture();
+    api.writePullComment.mockImplementationOnce(async () => {
+      runs.get(SHA).push(check({ status: 'in_progress', conclusion: null }));
+    });
+    expect(await reconcile()).toBe('requested');
+    expect(statuses.get(SHA)[0].state).toBe('success');
+    expect(api.addLabel).not.toHaveBeenCalled();
+  });
+
+  it('does not retry an explicit failure from CodeRabbit', async () => {
+    const { api, runs, wait, reconcile, statuses } = fixture({
+      startReview: false,
+    });
+    wait.mockImplementationOnce(async () => {
+      runs.get(SHA).push(check({ conclusion: 'failure' }));
+    });
+    expect(await reconcile()).toBe('check-failed');
+    expect(statuses.get(SHA)[0].state).toBe('failure');
+    expect(api.addLabel).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['late check', 'requested', ({ runs }) => runs.get(SHA).push(check())],
+    [
+      'late review',
+      'requested',
+      ({ reviews }) => reviews.push(botReview({ state: 'CHANGES_REQUESTED' })),
+    ],
+    [
+      'new push',
+      'head-changed',
+      ({ target }) => {
+        target.head = { sha: OTHER_SHA };
+      },
+    ],
+    [
+      'draft',
+      'head-changed',
+      ({ target }) => {
+        target.draft = true;
+      },
+    ],
+    [
+      'new merge',
+      'head-changed',
+      ({ target }) => {
+        target.merge_commit_sha = OTHER_SHA;
+      },
+    ],
+    [
+      'CI regression',
+      'waiting-for-ci',
+      ({ runs }) =>
+        runs
+          .get(SHA)
+          .push(ciRun('build', ACTIONS_APP, { id: 11, conclusion: 'failure' })),
+    ],
+    [
+      'quota notice',
+      'rate-limited',
+      ({ comments }) => comments.push(rateLimitComment()),
+    ],
+  ])(
+    'checks for %s during backoff before sending another label',
+    async (_, expected, change) => {
+      const reviews = [];
+      const scenario = fixture({ reviews, startReview: false });
+      const { target, api, wait, reconcile } = scenario;
+      wait.mockImplementation(async () => {
+        if (!target.labels.length) change({ ...scenario, reviews });
+      });
+      expect(await reconcile()).toBe(expected);
+      expect(api.addLabel).toHaveBeenCalledTimes(1);
+      expect(target.labels).toEqual([]);
+    },
+  );
+
+  it('recovers an interrupted final attempt without resetting the budget', async () => {
+    const { target, api, statuses, reconcile } = fixture({
+      startReview: false,
+      labels: [LABEL],
+    });
+    statuses.set(
+      SHA,
+      Array(3).fill({ context: 'coderabbit-request/pr-1', state: 'pending' }),
+    );
+    expect(await reconcile()).toBe('start-unconfirmed');
+    expect(statuses.get(SHA)[0].state).toBe('failure');
+    expect(api.addLabel).not.toHaveBeenCalled();
+    expect(target.labels).toEqual([]);
+  });
+
+  it('recognizes a delayed scan after exhaustion without sending a fourth request', async () => {
+    const { api, runs, statuses, reconcile } = fixture({ startReview: false });
+    expect(await reconcile()).toBe('start-unconfirmed');
+    runs.get(SHA).push(check());
+    expect(await reconcile()).toBe('already-requested');
+    expect(statuses.get(SHA)[0].state).toBe('success');
+    expect(api.addLabel).toHaveBeenCalledTimes(3);
+  });
+
+  it('stops when the official check reports a quota limit', async () => {
+    const { api, runs, statuses, wait, reconcile } = fixture({
+      startReview: false,
+    });
+    wait.mockImplementationOnce(async () => {
+      runs.get(SHA).push(
+        check({
+          conclusion: 'skipped',
+          output: { title: 'Review rate limited' },
+        }),
+      );
+    });
+    expect(await reconcile()).toBe('rate-limited');
+    expect(statuses.get(SHA)[0].state).toBe('failure');
+    expect(api.addLabel).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for a queued scan without dispatching a duplicate', async () => {
+    const { api, runs, wait, reconcile } = fixture();
+    const queued = check({ status: 'queued', conclusion: null });
+    runs.get(SHA).push(queued);
+    wait.mockImplementationOnce(async () => {
+      queued.status = 'in_progress';
+    });
+    expect(await reconcile(true)).toBe('already-running');
+    expect(api.addLabel).not.toHaveBeenCalled();
   });
 
   it('removes the label even when observing the check fails', async () => {
@@ -438,7 +649,7 @@ describe('requesting a CodeRabbit review after CI', () => {
     });
     expect(await during.reconcile()).toBe('head-changed');
     expect(during.api.removeLabel).toHaveBeenCalledWith(1, LABEL.name);
-    expect(during.statuses.get(SHA)[0].state).toBe('success');
+    expect(during.statuses.get(SHA)[0].state).toBe('pending');
   });
 
   it('skips drafts and heads already reviewed by CodeRabbit', async () => {
