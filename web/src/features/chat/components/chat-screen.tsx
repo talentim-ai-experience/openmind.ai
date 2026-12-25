@@ -6,6 +6,7 @@ import { CHAT_COPY as COPY } from '../constants/copy';
 import { ChatHeader } from './chat-header';
 import { ConversationComposer } from './conversation-composer';
 import { ResponseFeedback } from './response-feedback';
+import { CopyMessageButton } from './copy-message-button';
 import { ThinkingIndicator } from './thinking-indicator';
 import { Welcome } from './welcome';
 import { useState } from 'react';
@@ -41,7 +42,12 @@ export function ChatScreen() {
       messages={chat.messages}
       pending={chat.isPending ? <ThinkingIndicator /> : null}
       renderMessageActions={(message) =>
-        message.role === 'assistant' && <ResponseFeedback />
+        message.role === 'assistant' && (
+          <div className="message-actions">
+            <ResponseFeedback />
+            <CopyMessageButton text={message.text} />
+          </div>
+        )
       }
     />
   );

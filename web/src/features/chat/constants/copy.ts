@@ -24,4 +24,7 @@ export const CHAT_COPY = {
   assistant: 'OpenMind',
   helpfulResponse: 'Helpful response',
   unhelpfulResponse: 'Unhelpful response',
+  copyMessage: 'Copy response',
+  messageCopied: 'Copied',
+  copyFailed: 'Could not copy message. Please try again.',
 } as const;

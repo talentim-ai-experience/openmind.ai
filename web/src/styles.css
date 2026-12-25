@@ -359,18 +359,53 @@ button svg {
   padding: 4px 8px;
   max-width: 100%;
 }
-.message-feedback {
+.message-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 4px;
   margin-block-start: 8px;
 }
-.message-feedback .om-button {
+.message-feedback {
+  display: flex;
+  gap: 4px;
+}
+.message-actions .om-button {
   color: var(--muted);
 }
-.message-feedback .om-button:hover,
+.message-actions .om-button:hover,
 .message-feedback .om-button[aria-pressed='true'] {
   background: var(--user);
   color: var(--ink);
+}
+.message-copy-anchor {
+  display: inline-flex;
+  max-width: 100%;
+}
+.message-copy-button.om-button {
+  width: auto;
+  min-width: 40px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+.message-copy-hint {
+  position: fixed;
+  z-index: 20;
+  max-width: calc(100vw - 16px);
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--composer);
+  color: var(--ink);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.message-copy-error {
+  flex-basis: 100%;
+  color: var(--ink);
+  font-size: 0.875rem;
 }
 .message-feedback .om-button[aria-pressed='true'] svg {
   fill: currentColor;
@@ -550,8 +585,11 @@ button svg {
 }
 @media (max-width: 640px) {
   .chat-header {
-    height: 76px;
-    padding: 0 20px;
+    min-height: 76px;
+    height: auto;
+    padding: 10px 20px;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .chat-header nav {
     gap: 2px;
