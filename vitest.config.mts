@@ -9,6 +9,7 @@ export default defineConfig({
     include: [
       '{auth-service,bff-service,main-api,agent-service,shared,orchestrator-sdk}/src/**/*.spec.ts',
       'web/src/**/*.spec.tsx',
+      'web/src/**/*.test.tsx',
       'scripts/**/*.spec.mjs',
     ],
     exclude: ['**/node_modules/**'],

@@ -49,6 +49,7 @@ export function useConversation() {
       lastTurn.current = null;
       window.removeEventListener('pagehide', reset);
       window.removeEventListener('pageshow', show);
+      send.reset();
     };
   }, [send.reset]);
   function submitMessage() {
