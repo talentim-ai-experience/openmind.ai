@@ -110,6 +110,55 @@ describe('LLM provider adapters', () => {
     expect(axios.post).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
+  it('waits for the backoff and retries an HTTP 408 response', async () => {
+    vi.useFakeTimers();
+    vi.mocked(axios.post)
+      .mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { status: 408 },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          status: 'completed',
+          output: [
+            {
+              type: 'message',
+              content: [
+                { type: 'output_text', text: '{"answer":"Recovered"}' },
+              ],
+            },
+          ],
+        },
+      });
+    const result = new OpenAiLlmClient({ ...OPTIONS, maxRetries: 1 }).complete(
+      REQUEST,
+    );
+    await vi.advanceTimersByTimeAsync(399);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(result).resolves.toMatchObject({
+      output: { answer: 'Recovered' },
+    });
+    expect(axios.post).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+  it('rejects with the unavailable error after repeated HTTP 408 responses', async () => {
+    vi.useFakeTimers();
+    vi.mocked(axios.post).mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 408 },
+    });
+    const result = new OpenAiLlmClient({ ...OPTIONS, maxRetries: 1 }).complete(
+      REQUEST,
+    );
+    const assertion = expect(result).rejects.toThrow(
+      'The selected LLM provider is unavailable.',
+    );
+    await vi.runAllTimersAsync();
+    await assertion;
+    expect(axios.post).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
   it.each([
     {},
     {

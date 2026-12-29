@@ -24,7 +24,8 @@ export async function providerPost<T>(
         : undefined;
       const code = axios.isAxiosError(error) ? error.code : undefined;
       const retriable =
-        (status !== undefined && [429, 500, 502, 503, 504].includes(status)) ||
+        (status !== undefined &&
+          [408, 429, 500, 502, 503, 504].includes(status)) ||
         (code !== undefined &&
           [
             'ECONNABORTED',
