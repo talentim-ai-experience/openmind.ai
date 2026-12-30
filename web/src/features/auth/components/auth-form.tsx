@@ -6,7 +6,12 @@ import type { AuthInput } from '../types/auth';
 import { AUTH_COPY as COPY } from '../constants/copy';
 export function AuthForm() {
   const [signup, setSignup] = useState(false);
-  const { register, handleSubmit, reset } = useForm<AuthInput>();
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<AuthInput>();
   const { signIn } = useSession();
   return (
     <div className="auth-form">
@@ -18,6 +23,8 @@ export function AuthForm() {
           <label>
             {COPY.fullName}
             <Input
+              aria-label={COPY.fullName}
+              aria-invalid={errors.fullName ? true : undefined}
               autoComplete="name"
               maxLength={255}
               {...register('fullName')}
@@ -27,6 +34,9 @@ export function AuthForm() {
         <label>
           {COPY.email}
           <Input
+            aria-label={COPY.email}
+            aria-required="true"
+            aria-invalid={errors.email || signIn.isError ? true : undefined}
             type="email"
             autoComplete="email"
             required
@@ -37,6 +47,9 @@ export function AuthForm() {
         <label>
           {COPY.password}
           <Input
+            aria-label={COPY.password}
+            aria-required="true"
+            aria-invalid={errors.password || signIn.isError ? true : undefined}
             type="password"
             autoComplete={signup ? 'new-password' : 'current-password'}
             required
