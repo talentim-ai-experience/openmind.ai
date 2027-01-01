@@ -144,6 +144,8 @@ export function createGitHubClient({ repository, token, fetchImpl = fetch }) {
     }
     return request(`/issues/${number}/comments`, {
       method: 'POST',
+      // A lost response can still mean the comment was created.
+      retry: false,
       body: { body },
     });
   }

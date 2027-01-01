@@ -1,0 +1,35 @@
+name: PR checks notification
+on:
+  workflow_call:
+    inputs:
+      pull_requests:
+        required: true
+        type: string
+permissions: {}
+jobs:
+  notify:
+    if: github.repository == 'talentim-ai-experience/openmind.ai' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        pull_request: ${{ fromJSON(inputs.pull_requests) }}
+    concurrency:
+      group: checks-passed-pr-${{ matrix.pull_request }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Update the checks label and notify the author
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ matrix.pull_request }}
+        run: node scripts/review-policy/run-checks-passed.mjs

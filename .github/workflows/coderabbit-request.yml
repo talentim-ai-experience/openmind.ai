@@ -78,3 +78,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PULL_REQUEST: ${{ matrix.pull_request }}
         run: node scripts/review-policy/run-coderabbit-request.mjs request
+
+  checks-passed:
+    needs: resolve
+    if: needs.resolve.outputs.pull_requests != '' && needs.resolve.outputs.pull_requests != '[]'
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: write
+    uses: ./.github/workflows/checks-passed.yml
+    with:
+      pull_requests: ${{ needs.resolve.outputs.pull_requests }}

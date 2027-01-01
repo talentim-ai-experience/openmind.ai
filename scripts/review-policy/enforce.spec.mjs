@@ -171,7 +171,7 @@ describe('review policy publication', () => {
       );
       return [pull()];
     });
-    await enforce(api);
+    await expect(enforce(api)).resolves.toEqual([1]);
     expect(api.publish).toHaveBeenLastCalledWith(
       SHA,
       expect.objectContaining({ state: 'success' }),

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { createGitHubClient } from './github-client.mjs';
 import { resolveReviewTarget } from './events.mjs';
 import { enforceReviewPolicy } from './enforce.mjs';
@@ -18,7 +18,11 @@ try {
     api,
     repository,
   });
-  await enforceReviewPolicy({ api, repository, target });
+  const pulls = await enforceReviewPolicy({ api, repository, target });
+  appendFileSync(
+    process.env['GITHUB_OUTPUT'],
+    `pull_requests=${JSON.stringify(pulls)}\n`,
+  );
 } catch {
   console.error(
     'Review policy could not be verified. No approval was granted.',
