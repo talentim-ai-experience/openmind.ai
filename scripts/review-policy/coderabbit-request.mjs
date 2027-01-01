@@ -1,3 +1,4 @@
+import { readChecks } from './required-checks.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   ciReadyForReview,
@@ -60,14 +61,6 @@ async function recordRequest(api, number, sha, comments) {
     `Required CI passed for \`${sha.slice(0, 12)}\`. GitHub Actions is tracking the CodeRabbit review request for this commit.`,
   ].join('\n');
   await api.writePullComment(number, comment?.id, body);
-}
-
-async function readChecks(api, sha) {
-  const [runs, statuses] = await Promise.all([
-    api.list(`/commits/${sha}/check-runs?filter=all`, 'check_runs'),
-    api.list(`/commits/${sha}/statuses`),
-  ]);
-  return { sha, runs: runs.filter((run) => run.head_sha === sha), statuses };
 }
 
 async function readSnapshot(api, pull, repository) {

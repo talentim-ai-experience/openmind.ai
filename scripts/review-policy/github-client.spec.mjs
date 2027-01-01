@@ -107,6 +107,16 @@ describe('GitHub review metadata client', () => {
     ]);
   });
 
+  it('does not replay comment creation after an ambiguous failure', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 502 }));
+    await expect(
+      client(fetchImpl).writePullComment(1, undefined, 'Checks passed'),
+    ).rejects.toThrow('GitHub metadata request failed.');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it('links a review policy status to the official quota comment', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(Response.json({}));
     const targetUrl = `https://github.com/${REPOSITORY}/pull/1#issuecomment-42`;

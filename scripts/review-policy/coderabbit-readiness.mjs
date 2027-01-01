@@ -1,3 +1,4 @@
+import { latestResults, requiredStatusChecks } from './required-checks.mjs';
 import {
   CODERABBIT_APP_ID,
   SHA_PATTERN,
@@ -98,28 +99,16 @@ export async function resolveCoderabbitPulls({
 }
 
 export function requiredCiChecks(rules) {
-  const required = rules
-    .filter((rule) => rule.type === 'required_status_checks')
-    .flatMap((rule) => rule.parameters.required_status_checks)
-    .filter((check) => !REVIEW_CONTEXTS.has(check.context));
+  const required = requiredStatusChecks(rules).filter(
+    (check) => !REVIEW_CONTEXTS.has(check.context),
+  );
   if (required.length === 0)
     throw new Error('Required CI checks are unavailable.');
   return required;
 }
 
 function checkResult(required, { runs, statuses }) {
-  const run = runs.reduce((latest, candidate) => {
-    if (candidate.name !== required.context) return latest;
-    if (
-      required.integration_id != null &&
-      candidate.app?.id !== required.integration_id
-    )
-      return latest;
-    return !latest || candidate.id > latest.id ? candidate : latest;
-  }, null);
-  const status = statuses.find(
-    (candidate) => candidate.context === required.context,
-  );
+  const { run, status } = latestResults(required, { runs, statuses });
   const runPassed = run?.status === 'completed' && run.conclusion === 'success';
   // Talentim still has to pass before merging. Its review phase depends on
   // CodeRabbit, so it cannot be a prerequisite for requesting that review.

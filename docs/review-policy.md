@@ -38,6 +38,23 @@ pull request could reuse. Both initial pending-write failures and metadata looku
 errors attempt to publish an unavailable result for the validated commit.
 Targets outside this repository or the protected branch do not publish statuses.
 
+## Contributor notification
+
+For open, non-draft PRs targeting `main`, the review and CI event workflows
+recheck the live branch rules, commit statuses and check runs. When every
+required check succeeds, GitHub Actions adds the green **Checks passed** label
+and mentions the PR author in one comment linking to [Talentim Sprints](https://app.talentim.ai/en/experience/sprints).
+The comment records the commit it announced. Reruns and later commits reuse the
+same notification. A new commit with outstanding checks, draft conversion or
+closure clears the label. Once the new commit passes, the label returns.
+
+The notification job runs trusted code from `main`, with read access to
+contents, checks and statuses and write access to pull requests for the label
+and comment. The author mention and check result stay on GitHub. The job
+publishes no commit status and makes no merge request. The tests in
+`scripts/review-policy/checks-passed.spec.mjs` cover notification deduplication,
+source checks, invalidation and head changes during labeling.
+
 ## After merge
 
 The optional `resolve-bot-threads` job starts only on a merged

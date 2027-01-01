@@ -47,14 +47,15 @@ export async function enforceReviewPolicy({
   target,
   wait = delay,
 }) {
-  if (!target) return;
-  const recheckAfterMs = await publishPolicy({ api, repository, target });
+  if (!target) return [];
+  let result = await publishPolicy({ api, repository, target });
   // Only a check completion schedules a second read. Review events can still
   // publish approval immediately. Never reuse a snapshot across the wait.
-  if (target.kind === 'commit' && recheckAfterMs) {
-    await wait(recheckAfterMs);
-    await publishPolicy({ api, repository, target });
+  if (target.kind === 'commit' && result?.recheckAfterMs) {
+    await wait(result.recheckAfterMs);
+    result = await publishPolicy({ api, repository, target });
   }
+  return result?.pullNumbers ?? [];
 }
 
 async function publishPolicy({ api, repository, target }) {
@@ -134,7 +135,7 @@ async function publishPolicy({ api, repository, target }) {
     }
     const { recheckAfterMs, ...status } = reviewFeedback(repository, decision);
     await api.publish(sha, status);
-    return recheckAfterMs;
+    return { recheckAfterMs, pullNumbers: shared.map((pull) => pull.number) };
   } catch {
     await api.publish(sha, UNAVAILABLE);
     throw new Error('Review policy verification failed.');
