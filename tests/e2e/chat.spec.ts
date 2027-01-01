@@ -65,6 +65,11 @@ test('keeps context in memory and clears it on refresh without losing the sessio
   await page.keyboard.press('Space');
   await expect(helpful).toHaveAttribute('aria-pressed', 'false');
   await expect(unhelpful).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Challenge response' }).click();
+  await expect(composer).toHaveValue(
+    '> A fresh perspective, one step at a time.\n\nWhat evidence supports this claim?',
+  );
+  await expect(composer).toBeFocused();
   await page.getByRole('textbox').fill('What should I consider next?');
   await page.getByRole('textbox').press('Enter');
   await expect.poll(() => turns.length).toBe(2);

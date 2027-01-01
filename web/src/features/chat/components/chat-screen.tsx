@@ -1,12 +1,12 @@
 import { ConversationMessageList } from '../../../components/shared/conversation-message-list';
 import { Button } from '../../../components/system';
 import { useConversation } from '../hooks/use-conversation';
+import { useChallengeResponse } from '../hooks/use-challenge-response';
 import { useTheme } from '../hooks/use-theme';
 import { CHAT_COPY as COPY } from '../constants/copy';
+import { AssistantMessageActions } from './assistant-message-actions';
 import { ChatHeader } from './chat-header';
 import { ConversationComposer } from './conversation-composer';
-import { ResponseFeedback } from './response-feedback';
-import { CopyMessageButton } from './copy-message-button';
 import { ThinkingIndicator } from './thinking-indicator';
 import { Welcome } from './welcome';
 import { useState } from 'react';
@@ -16,6 +16,8 @@ export function ChatScreen() {
   const [isConfirmingClear, setIsConfirmingClear] = useState(false);
   const dialogRef = useArchiveThreadDialog(isConfirmingClear);
   const chat = useConversation();
+  const { composerRef, challenge } = useChallengeResponse(chat);
+  const composerDisabled = chat.isPending || chat.sendError;
   const empty = chat.messages.length === 0;
   const handleClear = () => {
     if (chat.messages.length > 0) {
@@ -43,10 +45,11 @@ export function ChatScreen() {
       pending={chat.isPending ? <ThinkingIndicator /> : null}
       renderMessageActions={(message) =>
         message.role === 'assistant' && (
-          <div className="message-actions">
-            <ResponseFeedback />
-            <CopyMessageButton text={message.text} />
-          </div>
+          <AssistantMessageActions
+            message={message}
+            challengeDisabled={composerDisabled}
+            onChallenge={challenge}
+          />
         )
       }
     />
@@ -104,7 +107,8 @@ export function ChatScreen() {
           )}
           <ConversationComposer
             draft={chat.draft}
-            disabled={chat.isPending || chat.sendError}
+            disabled={composerDisabled}
+            inputRef={composerRef}
             canSend={!chat.full}
             onChange={chat.setDraft}
             onSubmit={chat.submitMessage}

@@ -4,14 +4,16 @@ import { useComposerFocus } from '../hooks/use-composer-focus';
 import { useComposerSize } from '../hooks/use-composer-size';
 import type { ComposerProps } from '../types/chat';
 import { CHAT_COPY as COPY } from '../constants/copy';
+import { MAX_MESSAGE_LENGTH } from '../constants/limits';
 export function ConversationComposer({
   draft,
   disabled,
   canSend = true,
+  inputRef: externalRef,
   onChange,
   onSubmit,
 }: ComposerProps) {
-  const { inputRef, focusAfterReply } = useComposerFocus(disabled);
+  const { inputRef, focusAfterReply } = useComposerFocus(disabled, externalRef);
   useComposerSize(inputRef, draft);
   const submit = () => {
     if (disabled || !canSend || !draft.trim()) return;
@@ -26,7 +28,7 @@ export function ConversationComposer({
         className="composer-input"
         disabled={disabled}
         dir="auto"
-        maxLength={8000}
+        maxLength={MAX_MESSAGE_LENGTH}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
           if (
